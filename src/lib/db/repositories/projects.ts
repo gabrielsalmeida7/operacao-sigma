@@ -106,10 +106,11 @@ function matchesFilter(project: ProjectWithDetails, filter: ProjectFilter): bool
   }
 }
 
-export async function getProjects(filter: ProjectFilter = "active"): Promise<ProjectWithDetails[]> {
+export async function getProjects(filter: ProjectFilter = "active", areaId?: number): Promise<ProjectWithDetails[]> {
   const db = await getDb();
   const rows = await db.select<Project[]>(
-    "SELECT * FROM Project ORDER BY CASE WHEN status = 'DONE' THEN 1 ELSE 0 END, dueDate IS NULL, dueDate ASC, createdAt DESC",
+    "SELECT * FROM Project WHERE (? IS NULL OR lifeAreaId = ?) ORDER BY CASE WHEN status = 'DONE' THEN 1 ELSE 0 END, dueDate IS NULL, dueDate ASC, createdAt DESC",
+    [areaId ?? null, areaId ?? null],
   );
   const enriched = await enrichProjects(rows);
   return enriched.filter((p) => matchesFilter(p, filter));
@@ -256,9 +257,12 @@ export async function markProjectCompleted(id: number): Promise<Project> {
   return mapProject(rows[0]);
 }
 
-export async function getProjectCounts(): Promise<Record<ProjectFilter, number>> {
+export async function getProjectCounts(areaId?: number): Promise<Record<ProjectFilter, number>> {
   const db = await getDb();
-  const rows = await db.select<Project[]>("SELECT * FROM Project");
+  const rows = await db.select<Project[]>(
+    "SELECT * FROM Project WHERE (? IS NULL OR lifeAreaId = ?)",
+    [areaId ?? null, areaId ?? null],
+  );
   const enriched = await enrichProjects(rows);
   return {
     active: enriched.filter((p) => matchesFilter(p, "active")).length,

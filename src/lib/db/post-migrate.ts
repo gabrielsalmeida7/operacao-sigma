@@ -32,7 +32,8 @@ export async function runPostMigrations(db: DatabaseClient): Promise<void> {
 async function upsertAtrfCatalog(db: DatabaseClient, concursoId: number | null): Promise<void> {
   const now = new Date().toISOString();
   const existing = await db.select<{ id: number; slug: string; name: string }[]>(
-    "SELECT id, slug, name FROM Discipline",
+    "SELECT id, slug, name FROM Discipline WHERE lifeAreaId = ?",
+    [concursoId],
   );
   const bySlug = new Map(existing.map((d) => [d.slug, d]));
   const byName = new Map(existing.map((d) => [d.name, d]));
@@ -45,7 +46,7 @@ async function upsertAtrfCatalog(db: DatabaseClient, concursoId: number | null):
 
     if (!row) {
       await db.execute(
-        `INSERT INTO Discipline
+        `INSERT OR IGNORE INTO Discipline
          (name, slug, lifeAreaId, cycleRole, cycleState, weightPercent, cognitiveGroup,
           unlockAfterSlug, theoryComplete, cycleSortOrder, isInCycle, studyPriority, blockMinutes, createdAt)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,

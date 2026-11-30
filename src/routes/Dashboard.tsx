@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { StudyAreaOverview } from "@/components/dashboard/StudyAreaOverview";
+import { useStudyAreaStore } from "@/stores/studyAreaStore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -39,6 +41,11 @@ import { formatMinutes } from "@/lib/utils";
 import { formatDateBR } from "@/lib/dates";
 
 export function Dashboard() {
+  const area = useStudyAreaStore((state) => state.area);
+  return area === "geral" ? <GeneralDashboard /> : <StudyAreaOverview view="dashboard" />;
+}
+
+function GeneralDashboard() {
   const queryClient = useQueryClient();
   const { elapsedSec, isRunning } = useStudyStore();
   const [checkInDone, setCheckInDone] = useState<boolean | null>(null);

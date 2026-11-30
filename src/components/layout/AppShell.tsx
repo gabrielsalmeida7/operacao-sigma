@@ -21,6 +21,7 @@ import {
   Gift,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { STUDY_AREAS, useStudyAreaStore } from "@/stores/studyAreaStore";
 
 const navItems = [
   { to: "/", icon: LayoutDashboard, label: "Dashboard" },
@@ -43,7 +44,12 @@ const navItems = [
   { to: "/settings", icon: Settings, label: "Configurações" },
 ];
 
+const contestRoutes = new Set(["/cycles", "/cycle-guide", "/editals"]);
+
 export function AppShell() {
+  const { area, setArea } = useStudyAreaStore();
+  const visibleItems = navItems.filter(({ to }) => area !== "programacao" || !contestRoutes.has(to));
+
   return (
     <div className="flex h-screen overflow-hidden">
       <aside className="flex w-60 flex-col border-r bg-sigma-panel overflow-y-auto">
@@ -54,8 +60,27 @@ export function AppShell() {
             <p className="font-semibold">Sigma</p>
           </div>
         </div>
-        <nav className="flex-1 space-y-1 p-3">
-          {navItems.map(({ to, icon: Icon, label }) => (
+        <div className="space-y-2 border-b p-3">
+          <p id="study-area-label" className="px-2 text-xs font-medium text-muted-foreground">Área de estudo</p>
+          <div role="group" aria-labelledby="study-area-label" className="grid gap-1">
+            {STUDY_AREAS.map(({ slug, label }) => (
+              <button
+                key={slug}
+                type="button"
+                aria-pressed={slug === area}
+                onClick={() => setArea(slug)}
+                className={cn(
+                  "rounded-md px-2 py-1.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  slug === area ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <nav aria-label="Menu principal" className="flex-1 space-y-1 p-3">
+          {visibleItems.map(({ to, icon: Icon, label }) => (
             <NavLink
               key={to}
               to={to}

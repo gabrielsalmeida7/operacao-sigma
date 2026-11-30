@@ -3,6 +3,10 @@ import { nowIso, weekKey } from "@/lib/dates";
 import type { LifeArea, LifeAreaWithStats } from "@/lib/db/types";
 import { slugify } from "@/lib/utils";
 
+export function isStudyLifeArea(slug: string): boolean {
+  return slug === "concurso" || slug === "programacao";
+}
+
 function mapLifeArea(row: LifeArea): LifeArea {
   return {
     ...row,
@@ -118,7 +122,8 @@ export async function updateLifeArea(id: number, input: UpdateLifeAreaInput): Pr
   if (!current[0]) return;
 
   const name = input.name?.trim() ?? current[0].name;
-  const slug = input.name ? slugify(input.name) : current[0].slug;
+  const required = isStudyLifeArea(current[0].slug);
+  const slug = input.name && !required ? slugify(input.name) : current[0].slug;
 
   await db.execute(
     `UPDATE LifeArea SET
@@ -136,7 +141,7 @@ export async function updateLifeArea(id: number, input: UpdateLifeAreaInput): Pr
       input.description !== undefined ? input.description.trim() || null : current[0].description,
       input.color ?? current[0].color,
       input.icon ?? current[0].icon,
-      input.isActive !== undefined ? (input.isActive ? 1 : 0) : current[0].isActive ? 1 : 0,
+      Number(required || (input.isActive ?? Boolean(current[0].isActive))),
       input.sortOrder ?? current[0].sortOrder,
       id,
     ],
@@ -145,6 +150,10 @@ export async function updateLifeArea(id: number, input: UpdateLifeAreaInput): Pr
 
 export async function deleteLifeArea(id: number): Promise<{ ok: boolean; reason?: string }> {
   const db = await getDb();
+  const [area] = await db.select<{ slug: string }[]>("SELECT slug FROM LifeArea WHERE id = ?", [id]);
+  if (area && isStudyLifeArea(area.slug)) {
+    return { ok: false, reason: "Esta área faz parte da navegação do Sigma." };
+  }
   const linked = await db.select<{ count: number }[]>(
     "SELECT COUNT(*) as count FROM Discipline WHERE lifeAreaId = ?",
     [id],

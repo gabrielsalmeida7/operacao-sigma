@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   createLifeArea,
   deleteLifeArea,
+  isStudyLifeArea,
   getDisciplinesByLifeArea,
   getLifeAreasWithStats,
   updateLifeArea,
@@ -267,7 +268,8 @@ export function LifeAreas() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Switch
-                        checked={area.isActive}
+                        checked={area.isActive || isStudyLifeArea(area.slug)}
+                        disabled={isStudyLifeArea(area.slug)}
                         onCheckedChange={async (v) => {
                           await updateLifeArea(area.id, { isActive: v });
                           queryClient.invalidateQueries({ queryKey: ["life-areas"] });

@@ -1,3 +1,5 @@
+import { StudyAreaOverview } from "@/components/dashboard/StudyAreaOverview";
+import { useStudyAreaStore } from "@/stores/studyAreaStore";
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +18,11 @@ import { getMonthlySnapshots } from "@/lib/gamification/snapshots";
 import { formatMonthYear } from "@/lib/dates";
 
 export function History() {
+  const area = useStudyAreaStore((state) => state.area);
+  return area === "geral" ? <GeneralHistory /> : <StudyAreaOverview view="history" />;
+}
+
+function GeneralHistory() {
   const { data: snapshots = [], isLoading } = useQuery({
     queryKey: ["history"],
     queryFn: getMonthlySnapshots,

@@ -14,16 +14,22 @@ import {
 } from "@/components/ui/select";
 import { createDiscipline, deleteDiscipline, getDisciplinesWithProgress } from "@/lib/db/repositories/disciplines";
 import { getActiveLifeAreas } from "@/lib/db/repositories/lifeAreas";
+import { useProgrammingCurriculum } from "@/hooks/useProgrammingCurriculum";
+import { ProgrammingCurriculum } from "@/components/knowledge/ProgrammingCurriculum";
+import { useStudyArea } from "@/stores/studyAreaStore";
 import { SkillTreeLoader } from "@/components/knowledge/SkillTreeView";
 
 export function KnowledgeTree() {
   const queryClient = useQueryClient();
+  const { areaId, isGeneral, isProgramming, label } = useStudyArea();
+  const ready = isGeneral || areaId !== undefined;
   const [newName, setNewName] = useState("");
   const [lifeAreaId, setLifeAreaId] = useState<string>("");
 
   const { data: disciplines = [] } = useQuery({
-    queryKey: ["disciplines-progress"],
-    queryFn: getDisciplinesWithProgress,
+    queryKey: ["disciplines-progress", areaId],
+    queryFn: () => getDisciplinesWithProgress(areaId),
+    enabled: ready,
   });
 
   const { data: lifeAreas = [] } = useQuery({
@@ -31,10 +37,15 @@ export function KnowledgeTree() {
     queryFn: getActiveLifeAreas,
   });
 
+  const curriculum = useProgrammingCurriculum();
+  const managedIds = new Set(curriculum.data?.map((course) => course.disciplineId));
+  const personalDisciplines = curriculum.isSuccess ? disciplines.filter((d) => !managedIds.has(d.id)) : [];
+
   const handleAdd = async () => {
     if (!newName.trim()) return;
-    const areaId = lifeAreaId ? parseInt(lifeAreaId, 10) : undefined;
-    await createDiscipline(newName.trim(), areaId);
+    if (!ready) return;
+    const selectedAreaId = areaId ?? (lifeAreaId ? Number(lifeAreaId) : undefined);
+    await createDiscipline(newName.trim(), selectedAreaId);
     setNewName("");
     queryClient.invalidateQueries({ queryKey: ["disciplines-progress"] });
     queryClient.invalidateQueries({ queryKey: ["disciplines"] });
@@ -52,18 +63,21 @@ export function KnowledgeTree() {
   return (
     <div className="space-y-6 p-8">
       <div>
-        <p className="text-sm uppercase tracking-widest text-muted-foreground">Mapa de Conhecimento</p>
+        {!isProgramming && <p className="text-sm uppercase tracking-widest text-muted-foreground">Mapa de Conhecimento</p>}
         <h1 className="text-3xl font-bold flex items-center gap-2">
           <GitBranch className="h-8 w-8 text-primary" />
-          Árvore de Conhecimento
+          {isProgramming ? "Conhecimento · Programação" : "Árvore de Conhecimento"}
         </h1>
       </div>
 
-      <Card className="border-primary/20">
-        <CardContent className="pt-6">
-          <SkillTreeLoader />
-        </CardContent>
-      </Card>
+      {isProgramming && <ProgrammingCurriculum />}
+      {(!isProgramming || personalDisciplines.length > 0) && (
+        <Card className="border-primary/20">
+          <CardContent className="pt-6">
+            {ready && <SkillTreeLoader areaId={areaId} excludedIds={isProgramming ? managedIds : undefined} />}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="space-y-4 pt-6">
@@ -77,7 +91,7 @@ export function KnowledgeTree() {
                 onKeyDown={(e) => e.key === "Enter" && handleAdd()}
               />
             </div>
-            <div className="space-y-2 sm:w-48">
+            {isGeneral ? <div className="space-y-2 sm:w-48">
               <Label>Área</Label>
               <Select value={lifeAreaId || "default"} onValueChange={(v) => setLifeAreaId(v === "default" ? "" : v)}>
                 <SelectTrigger>
@@ -91,16 +105,17 @@ export function KnowledgeTree() {
                 </SelectContent>
               </Select>
             </div>
+            : <p className="self-end py-2 text-sm text-muted-foreground">{label}</p>}
             <div className="flex items-end">
-              <Button onClick={handleAdd}><Plus className="h-4 w-4" /></Button>
+              <Button onClick={handleAdd} disabled={!ready}><Plus className="mr-2 h-4 w-4" />Adicionar</Button>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {disciplines.length > 0 && (
+      {ready && personalDisciplines.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {disciplines.map((d) => (
+          {personalDisciplines.map((d) => (
             <Button key={d.id} variant="outline" size="sm" onClick={() => handleDelete(d.id)}>
               <Trash2 className="mr-1 h-3 w-3" />
               {d.name}

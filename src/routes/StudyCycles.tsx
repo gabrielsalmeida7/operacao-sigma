@@ -34,7 +34,7 @@ import {
 import {
   getDisciplineCycleRows,
   updateDisciplineCycleSettings,
-  getDisciplines,
+  getContestDisciplines,
 } from "@/lib/db/repositories/disciplines";
 import {
   getAllTopicsGrouped,
@@ -79,8 +79,8 @@ export function StudyCycles() {
   });
 
   const { data: disciplines = [] } = useQuery({
-    queryKey: ["disciplines"],
-    queryFn: getDisciplines,
+    queryKey: ["disciplines", "concurso"],
+    queryFn: getContestDisciplines,
   });
 
   const invalidate = () => {

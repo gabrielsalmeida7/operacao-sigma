@@ -308,4 +308,18 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE Discipline ADD COLUMN bookmarkLessonCode TEXT`,
   `ALTER TABLE Discipline ADD COLUMN bookmarkPdfName TEXT`,
   `ALTER TABLE Discipline ADD COLUMN bookmarkNote TEXT`,
+  `ALTER TABLE StudySession ADD COLUMN lifeAreaId INTEGER`,
+  `ALTER TABLE QuestionLog ADD COLUMN lifeAreaId INTEGER`,
+  `ALTER TABLE XpEvent ADD COLUMN lifeAreaId INTEGER`,
+  `CREATE TABLE IF NOT EXISTS ProgrammingCourseProgress (
+    courseCode TEXT PRIMARY KEY,
+    disciplineId INTEGER NOT NULL UNIQUE REFERENCES Discipline(id) ON DELETE RESTRICT,
+    startedAt TEXT,
+    completedAt TEXT,
+    evidence TEXT,
+    theory REAL,
+    practice REAL,
+    project REAL,
+    defense REAL
+  )`,
 ];

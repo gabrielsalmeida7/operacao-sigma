@@ -1,5 +1,6 @@
 import type { DatabaseClient } from "@/lib/db/database";
 import { defaultFutureTargetDate, nowIso } from "@/lib/dates";
+import { prepareProgrammingCurriculum } from "@/lib/db/programming-curriculum";
 import { ATRF_CATALOG } from "@/lib/study-cycles/atrfCatalog";
 
 const ACHIEVEMENTS = [
@@ -153,6 +154,9 @@ export async function seedDatabase(db: DatabaseClient): Promise<void> {
       [area.name, area.slug, area.description, area.color, area.icon, area.sortOrder, now],
     );
   }
+
+  const [programming] = await db.select<{ id: number }[]>("SELECT id FROM LifeArea WHERE slug = 'programacao'");
+  if (programming) await prepareProgrammingCurriculum(db, programming.id);
 
   for (const d of ATRF_CATALOG) {
     await db.execute(

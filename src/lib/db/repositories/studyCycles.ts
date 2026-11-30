@@ -13,7 +13,7 @@ import { generateCycleBlocks, estimateCycleMinutes } from "@/lib/study-cycles/cy
 import { resolveCycleStatus } from "@/lib/study-cycles/nextItemResolver";
 import { lapColor, DEFAULT_SESSION_MINUTES, DEFAULT_WEEKLY_SESSIONS } from "@/lib/study-cycles/constants";
 import { shouldMoveToMaintenance, buildTransitionPlan } from "@/lib/study-cycles/transitionEngine";
-import { getDisciplines, updateDisciplineCycleSettings } from "./disciplines";
+import { getContestDisciplines, updateDisciplineCycleSettings } from "./disciplines";
 import { evaluateAccuracyGate } from "@/lib/study-cycles/tqrSession";
 import { getTopicsByDiscipline, applyTopicAccuracyGate, incrementDisciplinePdf } from "./disciplineTopics";
 
@@ -144,7 +144,7 @@ export async function regenerateCycleBlocks(
   if (!cycleRows[0]) return;
 
   const cycle = mapCycle(cycleRows[0]);
-  const disciplines = await getDisciplines();
+  const disciplines = await getContestDisciplines();
 
   let preserveManualBlocks: StudyCycleBlock[] = [];
   if (preserveManual) {
@@ -301,7 +301,7 @@ export async function applyDisciplineTransition(
   cycleId: number,
   disciplineId: number,
 ): Promise<string | null> {
-  const disciplines = await getDisciplines();
+  const disciplines = await getContestDisciplines();
   const completed = disciplines.find((d) => d.id === disciplineId);
   if (!completed) return null;
   if (!shouldMoveToMaintenance(completed) || completed.cycleState === "MAINTENANCE") {
@@ -315,7 +315,7 @@ export async function applyDisciplineTransition(
     isInCycle: true,
   });
 
-  const refreshed = await getDisciplines();
+  const refreshed = await getContestDisciplines();
   const afterComplete = refreshed.map((d) =>
     d.id === disciplineId ? { ...d, theoryComplete: true, cycleState: "MAINTENANCE" as const } : d,
   );
@@ -356,7 +356,7 @@ export async function finishTqrSession(params: {
   }
 
   if (passed && params.disciplineId) {
-    const disciplines = await getDisciplines();
+    const disciplines = await getContestDisciplines();
     const disc = disciplines.find((d) => d.id === params.disciplineId);
     if (disc?.studyPhase === "PDF") {
       const theoryDone = await incrementDisciplinePdf(params.disciplineId);
@@ -474,7 +474,7 @@ export async function reorderCycleBlocks(
 
 export async function getCycleSummary() {
   const active = await getActiveCycleWithBlocks();
-  const disciplines = await getDisciplines();
+  const disciplines = await getContestDisciplines();
   const inCycle = disciplines.filter((d) => d.isInCycle);
   const completions = active ? await getCycleCompletions(active.cycle.id) : [];
 

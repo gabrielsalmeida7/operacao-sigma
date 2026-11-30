@@ -16,7 +16,7 @@ interface StudyState {
   elapsedSec: number;
   disciplineId: number | null;
   init: () => Promise<void>;
-  start: (disciplineId?: number | null) => Promise<void>;
+  start: (disciplineId?: number | null, lifeAreaId?: number) => Promise<void>;
   pause: () => Promise<void>;
   resume: () => void;
   stop: () => Promise<CelebrationEvent[]>;
@@ -40,8 +40,9 @@ export const useStudyStore = create<StudyState>((set, get) => ({
   disciplineId: null,
 
   init: async () => {
+    if (get().session) return;
     const active = await getActiveSession();
-    if (active) {
+    if (active && !get().session) {
       set({
         session: active,
         elapsedSec: active.durationSec,
@@ -51,13 +52,13 @@ export const useStudyStore = create<StudyState>((set, get) => ({
     }
   },
 
-  start: async (disciplineId) => {
-    const session = await startSession(disciplineId);
+  start: async (disciplineId, lifeAreaId) => {
+    const session = await startSession(disciplineId, lifeAreaId);
     set({
       session,
       isRunning: true,
-      elapsedSec: 0,
-      disciplineId: disciplineId ?? null,
+      elapsedSec: session.durationSec,
+      disciplineId: session.disciplineId,
     });
     if (tickInterval) clearInterval(tickInterval);
     tickInterval = setInterval(() => get().tick(), 1000);

@@ -41,6 +41,7 @@ import type { ProjectWithDetails, QuestPriority } from "@/lib/db/types";
 import { useCelebrationStore } from "@/stores/celebrationStore";
 import { formatDateBR } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useStudyArea } from "@/stores/studyAreaStore";
 
 const PRIORITY_LABELS: Record<QuestPriority, string> = {
   HIGH: "Alta",
@@ -65,6 +66,8 @@ function priorityVariant(priority: QuestPriority): "destructive" | "default" | "
 
 export function Projects() {
   const queryClient = useQueryClient();
+  const { areaId, isGeneral, label } = useStudyArea();
+  const ready = isGeneral || areaId !== undefined;
   const pushEvents = useCelebrationStore((s) => s.pushEvents);
   const [filter, setFilter] = useState<ProjectFilter>("active");
   const [title, setTitle] = useState("");
@@ -86,13 +89,15 @@ export function Projects() {
   }, [priority, editingId]);
 
   const { data: projects = [], isLoading } = useQuery({
-    queryKey: ["projects", filter],
-    queryFn: () => getProjects(filter),
+    queryKey: ["projects", filter, areaId, label],
+    queryFn: () => getProjects(filter, areaId),
+    enabled: ready,
   });
 
   const { data: counts } = useQuery({
-    queryKey: ["project-counts"],
-    queryFn: getProjectCounts,
+    queryKey: ["project-counts", areaId, label],
+    queryFn: () => getProjectCounts(areaId),
+    enabled: ready,
   });
 
   const { data: lifeAreas = [] } = useQuery({
@@ -111,8 +116,9 @@ export function Projects() {
     enabled: expandedId !== null,
   });
 
-  const filteredDisciplines = lifeAreaId
-    ? disciplines.filter((d) => d.lifeAreaId === parseInt(lifeAreaId, 10))
+  const selectedAreaId = areaId ?? (lifeAreaId ? Number(lifeAreaId) : null);
+  const filteredDisciplines = selectedAreaId !== null
+    ? disciplines.filter((d) => d.lifeAreaId === selectedAreaId)
     : disciplines;
 
   const resetForm = () => {
@@ -128,16 +134,15 @@ export function Projects() {
   };
 
   const handleSubmit = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || !ready) return;
     const xp = parseInt(xpReward, 10) || PROJECT_DEFAULT_XP;
-    const areaId = lifeAreaId ? parseInt(lifeAreaId, 10) : null;
     const discId = disciplineId ? parseInt(disciplineId, 10) : null;
 
     if (editingId) {
       await updateProject(editingId, {
         title,
         description,
-        lifeAreaId: areaId,
+        lifeAreaId: selectedAreaId,
         disciplineId: discId,
         priority,
         xpReward: xp,
@@ -147,7 +152,7 @@ export function Projects() {
       await createProject({
         title,
         description,
-        lifeAreaId: areaId,
+        lifeAreaId: selectedAreaId,
         disciplineId: discId,
         priority,
         xpReward: xp,
@@ -220,7 +225,7 @@ export function Projects() {
             Metas maiores com subtarefas (quests) e progresso agregado.
           </p>
         </div>
-        <Button onClick={() => { resetForm(); setShowForm(true); }}>
+        <Button disabled={!ready} onClick={() => { resetForm(); setShowForm(true); }}>
           <Plus className="mr-2 h-4 w-4" />
           Novo Projeto
         </Button>
@@ -251,7 +256,7 @@ export function Projects() {
               </div>
               <div className="space-y-2">
                 <Label>Área</Label>
-                <Select
+                {isGeneral ? <Select
                   value={lifeAreaId || "none"}
                   onValueChange={(v) => {
                     setLifeAreaId(v === "none" ? "" : v);
@@ -267,7 +272,7 @@ export function Projects() {
                       <SelectItem key={a.id} value={a.id.toString()}>{a.name}</SelectItem>
                     ))}
                   </SelectContent>
-                </Select>
+                </Select> : <p className="py-2 text-sm text-muted-foreground">{label}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Disciplina (opcional)</Label>

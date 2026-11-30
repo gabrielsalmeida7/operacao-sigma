@@ -61,11 +61,20 @@ export async function getDisciplines(): Promise<Discipline[]> {
   return rows.map(mapDiscipline);
 }
 
+export async function getContestDisciplines(): Promise<Discipline[]> {
+  const db = await getDb();
+  const rows = await db.select<Discipline[]>(
+    "SELECT d.* FROM Discipline d JOIN LifeArea a ON a.id = d.lifeAreaId WHERE a.slug = 'concurso' ORDER BY d.name",
+  );
+  return rows.map(mapDiscipline);
+}
+
 export async function getCycleDisciplines(): Promise<Discipline[]> {
   const db = await getDb();
   const rows = await db.select<Discipline[]>(
     `SELECT * FROM Discipline
-     WHERE isInCycle = 1 AND cycleState IN ('ACTIVE', 'MAINTENANCE')
+     WHERE lifeAreaId = (SELECT id FROM LifeArea WHERE slug = 'concurso')
+       AND isInCycle = 1 AND cycleState IN ('ACTIVE', 'MAINTENANCE')
      ORDER BY cycleSortOrder, name`,
   );
   return rows.map(mapDiscipline);
@@ -89,7 +98,10 @@ export async function updateDisciplineLifeArea(
   lifeAreaId: number | null,
 ): Promise<void> {
   const db = await getDb();
-  await db.execute("UPDATE Discipline SET lifeAreaId = ? WHERE id = ?", [lifeAreaId, disciplineId]);
+  await db.execute(
+    "UPDATE Discipline SET lifeAreaId = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM ProgrammingCourseProgress WHERE disciplineId = ?)",
+    [lifeAreaId, disciplineId, disciplineId],
+  );
 }
 
 export async function updateDisciplineCycleSettings(
@@ -197,6 +209,10 @@ export async function updateDisciplineCycleSettings(
 
 export async function deleteDiscipline(id: number): Promise<void> {
   const db = await getDb();
+  const managed = await db.select<{ disciplineId: number }[]>(
+    "SELECT disciplineId FROM ProgrammingCourseProgress WHERE disciplineId = ?", [id],
+  );
+  if (managed.length) return;
   await db.execute("DELETE FROM EditalDiscipline WHERE disciplineId = ?", [id]);
   await db.execute("DELETE FROM DisciplineTopic WHERE disciplineId = ?", [id]);
   await db.execute("DELETE FROM StudyCycleBlock WHERE disciplineId = ?", [id]);
@@ -204,8 +220,11 @@ export async function deleteDiscipline(id: number): Promise<void> {
   await db.execute("DELETE FROM Discipline WHERE id = ?", [id]);
 }
 
-export async function getDisciplinesWithProgress() {
-  const disciplines = await getDisciplines();
+export async function getDisciplinesWithProgress(areaId?: number) {
+  const db = await getDb();
+  const disciplines = areaId === undefined ? await getDisciplines() : (
+    await db.select<Discipline[]>("SELECT * FROM Discipline WHERE lifeAreaId = ? ORDER BY name", [areaId])
+  ).map(mapDiscipline);
   return disciplines.map((d) => ({
     ...d,
     progress: levelProgress(d.xp),
@@ -214,7 +233,7 @@ export async function getDisciplinesWithProgress() {
 }
 
 export async function getDisciplineCycleRows() {
-  const disciplines = await getDisciplines();
+  const disciplines = await getContestDisciplines();
   return disciplines.map((d) => {
     const accuracy = computeAccuracy(d.totalResolved, d.totalCorrect);
     const pdfProgressPercent =

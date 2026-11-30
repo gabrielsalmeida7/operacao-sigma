@@ -345,6 +345,7 @@ export interface ActivityItem {
 
 export interface StudySession {
   id: number;
+  lifeAreaId: number | null;
   startedAt: string;
   endedAt: string | null;
   durationSec: number;

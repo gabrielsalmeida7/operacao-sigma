@@ -14,7 +14,7 @@ import {
   deleteEdital,
   setEditalDisciplines,
 } from "@/lib/db/repositories/editals";
-import { getDisciplines } from "@/lib/db/repositories/disciplines";
+import { getContestDisciplines } from "@/lib/db/repositories/disciplines";
 import { formatDateBR } from "@/lib/dates";
 
 export function Editals() {
@@ -32,8 +32,8 @@ export function Editals() {
   });
 
   const { data: disciplines = [] } = useQuery({
-    queryKey: ["disciplines"],
-    queryFn: getDisciplines,
+    queryKey: ["disciplines", "concurso"],
+    queryFn: getContestDisciplines,
   });
 
   const resetForm = () => {

@@ -13,11 +13,12 @@ interface PomodoroState {
   remainingSec: number;
   isRunning: boolean;
   disciplineId: number | null;
+  lifeAreaId: number | null;
   completedFocusCount: number;
   phaseTotalSec: number;
   setPhase: (phase: PomodoroPhase) => void;
   setDiscipline: (id: number | null) => void;
-  start: () => void;
+  start: (lifeAreaId?: number, disciplineId?: number | null) => void;
   pause: () => void;
   resume: () => void;
   reset: () => void;
@@ -40,9 +41,10 @@ function phaseDuration(phase: PomodoroPhase): number {
 async function handleFocusComplete(
   disciplineId: number | null,
   completedFocusCount: number,
+  lifeAreaId: number | null,
 ): Promise<void> {
   const minutes = Math.floor(phaseDuration("focus") / 60);
-  const result = await completePomodoroFocus(minutes, disciplineId);
+  const result = await completePomodoroFocus(minutes, disciplineId, lifeAreaId);
   pushCelebrations(result.events);
 
   const newCount = completedFocusCount + 1;
@@ -61,6 +63,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
   remainingSec: POMODORO_PHASE_SECONDS.focus,
   isRunning: false,
   disciplineId: null,
+  lifeAreaId: null,
   completedFocusCount: 0,
   phaseTotalSec: POMODORO_PHASE_SECONDS.focus,
 
@@ -75,8 +78,12 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
 
   setDiscipline: (id) => set({ disciplineId: id }),
 
-  start: () => {
-    if (get().isRunning) return;
+  start: (lifeAreaId, disciplineId) => {
+    const current = get();
+    if (current.isRunning) return;
+    if (current.remainingSec === current.phaseTotalSec && current.phase === "focus") {
+      set({ lifeAreaId: lifeAreaId ?? null, disciplineId: disciplineId === undefined ? current.disciplineId : disciplineId });
+    }
     set({ isRunning: true });
     if (tickInterval) clearInterval(tickInterval);
     tickInterval = setInterval(() => get().tick(), 1000);
@@ -105,7 +112,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
   },
 
   skip: async () => {
-    const { phase, remainingSec, phaseTotalSec, disciplineId, completedFocusCount } = get();
+    const { phase, remainingSec, phaseTotalSec, disciplineId, completedFocusCount, lifeAreaId } = get();
     if (tickInterval) clearInterval(tickInterval);
     tickInterval = null;
 
@@ -114,7 +121,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
     if (phase === "focus") {
       const elapsedMin = Math.floor((phaseTotalSec - remainingSec) / 60);
       if (elapsedMin >= 1) {
-        const partial = await recordStudyMinutes(elapsedMin, disciplineId);
+        const partial = await recordStudyMinutes(elapsedMin, disciplineId, lifeAreaId);
         events = partial.events;
         pushCelebrations(events);
       }
@@ -140,7 +147,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
   },
 
   tick: () => {
-    const { isRunning, remainingSec, phase, disciplineId, completedFocusCount } = get();
+    const { isRunning, remainingSec, phase, disciplineId, completedFocusCount, lifeAreaId } = get();
     if (!isRunning || remainingSec <= 0) return;
 
     const next = remainingSec - 1;
@@ -154,7 +161,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
     set({ remainingSec: 0, isRunning: false });
 
     if (phase === "focus") {
-      void handleFocusComplete(disciplineId, completedFocusCount);
+      void handleFocusComplete(disciplineId, completedFocusCount, lifeAreaId);
     } else {
       set({
         phase: "focus",

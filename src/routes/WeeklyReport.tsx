@@ -1,3 +1,5 @@
+import { StudyAreaOverview } from "@/components/dashboard/StudyAreaOverview";
+import { useStudyAreaStore } from "@/stores/studyAreaStore";
 import { useQuery } from "@tanstack/react-query";
 import { FileBarChart, TrendingUp, TrendingDown } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,6 +19,11 @@ function DeltaBadge({ value }: { value: number }) {
 }
 
 export function WeeklyReport() {
+  const area = useStudyAreaStore((state) => state.area);
+  return area === "geral" ? <GeneralWeeklyReport /> : <StudyAreaOverview view="weekly" />;
+}
+
+function GeneralWeeklyReport() {
   const { data: report, isLoading } = useQuery({
     queryKey: ["weekly-report"],
     queryFn: generateWeeklyReport,

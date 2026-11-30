@@ -139,10 +139,10 @@ export function SkillTreeView({ disciplines, profileLevel, profileXp }: SkillTre
   );
 }
 
-export function SkillTreeLoader() {
+export function SkillTreeLoader({ areaId, excludedIds }: { areaId?: number; excludedIds?: ReadonlySet<number> }) {
   const { data: disciplines = [] } = useQuery({
-    queryKey: ["disciplines-progress"],
-    queryFn: getDisciplinesWithProgress,
+    queryKey: ["disciplines-progress", areaId],
+    queryFn: () => getDisciplinesWithProgress(areaId),
   });
   const { data: profile } = useQuery({
     queryKey: ["profile-tree"],
@@ -154,7 +154,7 @@ export function SkillTreeLoader() {
 
   return (
     <SkillTreeView
-      disciplines={disciplines}
+      disciplines={excludedIds ? disciplines.filter((discipline) => !excludedIds.has(discipline.id)) : disciplines}
       profileLevel={progress.level}
       profileXp={profile.totalXp}
     />

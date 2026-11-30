@@ -45,11 +45,13 @@ async function addXpEvent(
   amount: number,
   disciplineId?: number | null,
   metadata?: Record<string, unknown>,
+  lifeAreaId?: number | null,
 ): Promise<void> {
   const db = await getDb();
   await db.execute(
-    `INSERT INTO XpEvent (source, amount, metadataJson, disciplineId, createdAt) VALUES (?, ?, ?, ?, ?)`,
-    [source, amount, JSON.stringify(metadata ?? {}), disciplineId ?? null, nowIso()],
+    `INSERT INTO XpEvent (source, amount, metadataJson, disciplineId, createdAt, lifeAreaId)
+     VALUES (?, ?, ?, ?, ?, COALESCE(?, (SELECT lifeAreaId FROM Discipline WHERE id = ?)))`,
+    [source, amount, JSON.stringify(metadata ?? {}), disciplineId ?? null, nowIso(), lifeAreaId ?? null, disciplineId ?? null],
   );
 }
 
@@ -95,6 +97,7 @@ async function applyXp(
 export async function recordStudyMinutes(
   minutes: number,
   disciplineId?: number | null,
+  lifeAreaId?: number | null,
 ): Promise<ActionResult> {
   const profile = await getProfile();
   if (minutes <= 0) return emptyResult(profile);
@@ -109,7 +112,7 @@ export async function recordStudyMinutes(
     `UPDATE DailyStats SET studyMinutes = studyMinutes + ?, xpEarned = xpEarned + ? WHERE date = ?`,
     [minutes, xp, date],
   );
-  await addXpEvent("MINUTE_STUDIED", xp, disciplineId, { minutes });
+  await addXpEvent("MINUTE_STUDIED", xp, disciplineId, { minutes }, lifeAreaId);
   await updateProfile({ totalStudyMin: profile.totalStudyMin + minutes });
 
   const { profile: updated, events: xpEvents } = await applyXp(xp, disciplineId);
@@ -137,6 +140,7 @@ export async function recordQuestions(
     topicId?: number | null;
     segment?: number | null;
     phase?: "PDF" | "QUESTIONS" | null;
+    lifeAreaId?: number;
   },
 ): Promise<ActionResult> {
   const profile = await getProfile();
@@ -150,8 +154,8 @@ export async function recordQuestions(
   if (isSimulado) resolved = Math.max(resolved, 1);
 
   await db.execute(
-    `INSERT INTO QuestionLog (resolvedCount, correctCount, disciplineId, topicId, segment, phase, isSimulado, xpEarned, createdAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO QuestionLog (resolvedCount, correctCount, disciplineId, topicId, segment, phase, isSimulado, xpEarned, createdAt, lifeAreaId)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, (SELECT lifeAreaId FROM Discipline WHERE id = ?)))`,
     [
       resolved,
       correct,
@@ -162,6 +166,8 @@ export async function recordQuestions(
       isSimulado ? 1 : 0,
       xp,
       nowIso(),
+      options?.lifeAreaId ?? null,
+      disciplineId ?? null,
     ],
   );
 
@@ -337,8 +343,9 @@ export async function toggleHabitToday(habitId: number): Promise<ActionResult & 
 export async function completePomodoroFocus(
   minutes: number,
   disciplineId?: number | null,
+  lifeAreaId?: number | null,
 ): Promise<ActionResult> {
-  let result = await recordStudyMinutes(minutes, disciplineId);
+  let result = await recordStudyMinutes(minutes, disciplineId, lifeAreaId);
   await addXpEvent("POMODORO", POMODORO_BONUS_XP, disciplineId, { minutes });
   const { profile: updated, events: xpEvents } = await applyXp(POMODORO_BONUS_XP, disciplineId);
   result = mergeResults(
