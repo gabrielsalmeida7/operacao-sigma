@@ -322,4 +322,6 @@ export const MIGRATIONS: string[] = [
     project REAL,
     defense REAL
   )`,
+  `ALTER TABLE StudySession ADD COLUMN webClock INTEGER NOT NULL DEFAULT 0`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS one_active_web_session ON StudySession (webClock) WHERE webClock = 1 AND isActive = 1`,
 ];

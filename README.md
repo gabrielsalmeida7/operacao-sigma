@@ -84,3 +84,13 @@ npm run tauri:build  # Instalador Windows (.msi via NSIS)
 - Múltiplos editais alvo com disciplinas vinculadas
 
 Ver [ROADMAP.md](ROADMAP.md) para melhorias futuras.
+
+## Prévia web de Programação
+
+A prévia usa o SQLite do servidor para exibir o catálogo, iniciar e finalizar o cronômetro e consultar as últimas 50 sessões de Programação. O cronômetro continua após recarregar a página. Essa prévia registra a sessão no histórico, sem aplicar XP ou atualizar os relatórios agregados.
+
+No Coolify, configure `SIGMA_WEB_USER` e `SIGMA_WEB_PASSWORD` como variáveis de execução. Use HTTPS. O navegador pede as credenciais ao abrir o site. Use credenciais exclusivas para o Sigma. O endpoint `/api/health` continua disponível para o healthcheck. Em execução local, use as mesmas variáveis com `npm run build` e `npm run server:start`.
+
+Use uma montagem persistente no diretório definido por `SIGMA_DATA_DIR`, que é `/data` no Dockerfile. O servidor cria ou abre `sigma.db` nessa montagem. Para o primeiro teste, use uma cópia dedicada.
+
+Teste do fluxo SQLite/API com `node --import tsx --test scripts/web-study.test.ts`.

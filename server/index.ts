@@ -5,12 +5,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadServerConfig } from "./config";
 import { initializeDatabase } from "./database";
+import { protectWebApp, studyRoutes } from "./web-study";
 
 const config = loadServerConfig();
 const database = await initializeDatabase(config.dataDirectory);
 const indexPath = join(config.staticDirectory, "index.html");
 
 const app = new Hono();
+protectWebApp(app, process.env.SIGMA_WEB_USER, process.env.SIGMA_WEB_PASSWORD);
 
 app.get("/api/health", (context) =>
   context.json({
@@ -18,6 +20,9 @@ app.get("/api/health", (context) =>
     database: database.path,
   }),
 );
+
+app.route("/api/study", studyRoutes(database.client));
+app.all("/api/*", (context) => context.json({ error: "Rota não encontrada." }, 404));
 
 app.get("/*", serveStatic({ root: config.staticDirectory }));
 
