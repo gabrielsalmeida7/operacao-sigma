@@ -17,6 +17,10 @@ class ServerDatabase implements DatabaseClient {
     this.database.prepare(sql).run(...bindValues);
   }
 
+  atomic<T>(operation: (database: Database.Database) => T): T {
+    return this.database.transaction(() => operation(this.database)).immediate();
+  }
+
   close(): void {
     this.database.close();
   }

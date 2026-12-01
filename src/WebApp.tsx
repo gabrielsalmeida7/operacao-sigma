@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BookOpen, GitBranch, History, Shield, Timer } from "lucide-react";
+import { BookOpen, FileText, GitBranch, History, RefreshCw, Shield, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StudyMaterials } from "@/components/study/StudyMaterials";
 import { ProgrammingCurriculumView } from "@/components/knowledge/ProgrammingCurriculum";
 import { cn, formatDuration } from "@/lib/utils";
-import type { WebStudyState } from "@/lib/web-study";
+import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as studyKey, type WebStudyState } from "@/lib/web-study";
+import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-const studyKey = ["web-study"] as const;
 const pages = [
   { path: "/knowledge", label: "Conhecimento", icon: GitBranch },
   { path: "/study", label: "Estudo", icon: Timer },
@@ -17,31 +17,37 @@ const pages = [
 ];
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch("/api/study" + path, body ? {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  } : undefined);
-  if (response.status === 401) throw new Error("Recarregue a página e entre com as credenciais do Sigma.");
-  if (!response.headers.get("Content-Type")?.includes("application/json")) {
-    throw new Error("A API de estudo está indisponível.");
-  }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "Não foi possível concluir a operação.");
-  return data;
+const contestPages = [
+  { path: "/editals", label: "Editais", icon: FileText },
+  { path: "/cycles", label: "Ciclos", icon: RefreshCw },
+  { path: "/cycle-guide", label: "Guia do Ciclo", icon: BookOpen },
+  { path: "/study", label: "Estudo", icon: Timer },
+  { path: "/history", label: "Histórico", icon: History },
+];
+
+function useContestArea() {
+  const { pathname, search } = useLocation();
+  return ["/editals", "/cycles", "/cycle-guide"].includes(pathname)
+    || (["/study", "/history"].includes(pathname) && new URLSearchParams(search).get("area") === "concurso");
 }
 
 function WebLayout() {
+  const contests = useContestArea();
   const study = useQuery({ queryKey: studyKey, queryFn: () => request<WebStudyState>("") });
   return (
     <div className="min-h-screen bg-background text-foreground md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="border-b border-border bg-sigma-panel md:sticky md:top-0 md:h-screen md:self-start md:border-b-0 md:border-r">
         <div className="flex items-center gap-3 px-4 pt-4 md:px-5 md:pt-6">
           <Shield className="h-6 w-6 shrink-0 text-primary" aria-hidden />
-          <div><p className="font-semibold">Operação Sigma</p><p className="text-sm text-muted-foreground">Programação</p></div>
+          <p className="font-semibold">Operação Sigma</p>
+        </div>
+        <div role="group" aria-label="Área de estudo" className="flex flex-wrap gap-2 px-4 pt-4 md:grid md:px-5">
+          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", !contests && "bg-primary/15 text-primary")} to="/knowledge" aria-current={!contests ? "true" : undefined}>Programação</Link>
+          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", contests && "bg-primary/15 text-primary")} to="/editals" aria-current={contests ? "true" : undefined}>Concursos</Link>
         </div>
         <nav aria-label="Menu principal" className="flex flex-wrap gap-1 p-3 md:mt-5 md:grid">
-          {pages.map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={path} className={({ isActive }) => cn(
+          {(contests ? contestPages : pages).map(({ path, label, icon: Icon }) => (
+            <NavLink key={path} to={contests && ["/study", "/history"].includes(path) ? path + "?area=concurso" : path} className={({ isActive }) => cn(
               "flex items-center gap-2 rounded-md px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               isActive ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}>
@@ -50,7 +56,7 @@ function WebLayout() {
             </NavLink>
           ))}
         </nav>
-        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to="/study">Sessão em andamento</Link>}
+        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to={study.data.active.area === "concurso" ? "/study?area=concurso" : "/study"}>Sessão em andamento</Link>}
       </aside>
       <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-8">
         {study.isPending ? <p role="status" className="text-muted-foreground">Carregando Programação…</p>
@@ -88,13 +94,19 @@ function WebKnowledge() {
 }
 
 function WebStudy() {
-  const { active, courses } = useOutletContext<WebStudyState>();
+  const { active, courses, contests } = useOutletContext<WebStudyState>();
+  const contestPage = useContestArea();
   const client = useQueryClient();
   const [search, setSearch] = useSearchParams();
   const [clock, setClock] = useState(Date.now);
-  const choice = search.get("disciplina") ?? "CS101";
-  const course = courses.find(({ code }) => code === (active?.courseCode ?? choice))
-    ?? courses.find((item) => item.status !== "locked");
+  const contestStudy = active ? active.area === "concurso" : contestPage;
+  const options = contestStudy
+    ? contests.subjects.map((subject) => ({ code: contestCourseCode(subject.id), name: subject.name, status: "available", missing: [] }))
+    : courses;
+  const choice = search.get("disciplina") ?? (contestStudy ? "" : "CS101");
+  const course = options.find(({ code }) => code === (active?.courseCode ?? choice))
+    ?? options.find((item) => item.status !== "locked");
+  const selectedSubject = contestStudy ? contests.subjects.find((subject) => contestCourseCode(subject.id) === course?.code) : undefined;
   const elapsed = active ? Math.max(0, Math.floor((clock - Date.parse(active.startedAt)) / 1000)) : 0;
 
   useEffect(() => {
@@ -113,16 +125,16 @@ function WebStudy() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-3xl font-bold tracking-tight">Estudo</h1>
+      <h1 className="text-3xl font-bold tracking-tight">Estudo · {contestStudy ? "Concursos" : "Programação"}</h1>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <section aria-labelledby="web-clock-heading" className="space-y-5 rounded-lg border border-border bg-card p-5 xl:col-start-1 xl:row-start-1">
           <h2 id="web-clock-heading" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" aria-hidden /> Cronômetro</h2>
           <div className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="web-course">Disciplina</label>
             <select id="web-course" value={course?.code ?? ""} disabled={Boolean(active) || session.isPending} onChange={(event) => {
-              setSearch({ disciplina: event.target.value }, { replace: true });
+              setSearch({ ...(contestStudy ? { area: "concurso" } : {}), disciplina: event.target.value }, { replace: true });
             }} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {courses.map((item) => <option key={item.code} value={item.code} disabled={item.status === "locked"}>
+              {options.map((item) => <option key={item.code} value={item.code} disabled={item.status === "locked"}>
                 {item.name}{item.status === "locked" ? " · Bloqueada" : ""}
               </option>)}
             </select>
@@ -139,25 +151,34 @@ function WebStudy() {
               : <Button disabled={!course || course.status === "locked" || session.isPending} onClick={() => course && session.mutate({ code: course.code })}>Iniciar sessão</Button>}
           </div>
         </section>
-        {course && <StudyMaterials key={course.code} code={course.code} name={course.name} />}
+        {selectedSubject && <aside className="space-y-3 rounded-lg border border-border bg-card p-5 xl:col-start-2 xl:row-start-1">
+          <h2 className="font-semibold">{selectedSubject.name}</h2>
+          {selectedSubject.bookmarkPdfName && <p className="text-sm text-muted-foreground">{selectedSubject.bookmarkPdfName}</p>}
+          {selectedSubject.bookmarkLessonCode && <p className="text-sm text-muted-foreground">Aula {selectedSubject.bookmarkLessonCode}</p>}
+          {selectedSubject.bookmarkNote && <p className="whitespace-pre-wrap text-sm">{selectedSubject.bookmarkNote}</p>}
+          <Button asChild variant="outline" size="sm"><Link to="/cycles">Ver ciclo</Link></Button>
+        </aside>}
+        {!contestStudy && course && <StudyMaterials key={course.code} code={course.code} name={course.name} />}
       </div>
     </div>
   );
 }
 
 function WebHistory() {
-  const { courses, history } = useOutletContext<WebStudyState>();
+  const { history } = useOutletContext<WebStudyState>();
+  const contests = useContestArea();
+  const sessions = history.filter((item) => item.area === (contests ? "concurso" : "programacao"));
   return (
     <section aria-labelledby="web-history-heading" className="space-y-4">
       <h1 id="web-history-heading" className="text-3xl font-bold tracking-tight">Histórico de sessões</h1>
-      {history.length === 0
+      {sessions.length === 0
         ? <div className="space-y-3 rounded-lg border border-border bg-card p-5">
             <p className="text-sm text-muted-foreground">As sessões finalizadas aparecem aqui.</p>
-            <Button asChild variant="outline"><Link to="/study">Ir para Estudo</Link></Button>
+            <Button asChild variant="outline"><Link to={contests ? "/study?area=concurso" : "/study"}>Ir para Estudo</Link></Button>
           </div>
         : <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {history.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
-              <div><p className="font-medium">{courses.find(({ code }) => code === item.courseCode)?.name ?? item.courseCode}</p>
+            {sessions.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
+              <div><p className="font-medium">{item.disciplineName}</p>
                 <time className="text-sm text-muted-foreground" dateTime={item.startedAt}>{dateFormat.format(new Date(item.startedAt))}</time></div>
               <span className="font-mono text-sm tabular-nums">{formatDuration(item.durationSec)}</span>
             </li>)}
@@ -174,6 +195,9 @@ export default function WebApp() {
           <Route index element={<InitialWebPage />} />
           <Route element={<WebLayout />}>
             <Route path="/knowledge" element={<WebKnowledge />} />
+            <Route path="/editals" element={<WebEditals />} />
+            <Route path="/cycles" element={<WebCycles />} />
+            <Route path="/cycle-guide" element={<WebCycleGuide />} />
             <Route path="/study" element={<WebStudy />} />
             <Route path="/history" element={<WebHistory />} />
           </Route>

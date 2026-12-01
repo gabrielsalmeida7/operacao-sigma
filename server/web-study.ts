@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
-import type { DatabaseClient } from "../src/lib/db/database";
+import type { InitializedDatabase } from "./database";
+import { addContestRoutes, loadContests } from "./web-contests";
 import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
 import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
 import type { WebStudySession } from "../src/lib/web-study";
@@ -15,14 +16,18 @@ export function protectWebApp(app: Hono, username?: string, password?: string) {
   });
 }
 
-export function studyRoutes(db: DatabaseClient) {
+export function studyRoutes(db: InitializedDatabase["client"]) {
   const app = new Hono();
-  const sessionColumns = "s.id, p.courseCode, s.startedAt, s.endedAt, s.durationSec";
-  const sessionTables = "StudySession s JOIN ProgrammingCourseProgress p ON p.disciplineId = s.disciplineId";
+  const sessionColumns = "s.id, COALESCE(p.courseCode, 'concurso-' || d.id) AS courseCode, d.name AS disciplineName, "
+    + "CASE WHEN p.courseCode IS NOT NULL THEN 'programacao' ELSE 'concurso' END AS area, s.startedAt, s.endedAt, s.durationSec";
+  const sessionTables = "StudySession s JOIN Discipline d ON d.id = s.disciplineId "
+    + "LEFT JOIN ProgrammingCourseProgress p ON p.disciplineId = d.id "
+    + "LEFT JOIN LifeArea a ON a.id = COALESCE(s.lifeAreaId, d.lifeAreaId)";
+  const recognized = "(p.courseCode IS NOT NULL OR a.slug = 'concurso')";
 
   async function activeSession() {
     const [active] = await db.select<WebStudySession[]>(
-      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE s.webClock = 1 AND s.isActive = 1",
+      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.webClock = 1 AND s.isActive = 1",
     );
     return active ?? null;
   }
@@ -48,9 +53,9 @@ export function studyRoutes(db: DatabaseClient) {
         status: record?.status ?? "locked", missing: record?.missing ?? course.prerequisites, evidence: record?.evidence };
     });
     const history = await db.select<WebStudySession[]>(
-      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE s.endedAt IS NOT NULL ORDER BY s.endedAt DESC, s.id DESC LIMIT 50",
+      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.endedAt IS NOT NULL ORDER BY s.endedAt DESC, s.id DESC LIMIT 50",
     );
-    return context.json({ courses, active: await activeSession(), history });
+    return context.json({ courses, active: await activeSession(), history, contests: await loadContests(db) });
   });
 
   app.post("/courses/:code/complete", async (context) => {
@@ -78,14 +83,25 @@ export function studyRoutes(db: DatabaseClient) {
     if (!body || typeof body !== "object" || !("code" in body) || typeof body.code !== "string") {
       return context.json({ error: "Selecione uma disciplina." }, 400);
     }
-    const current = (await getProgrammingCurriculum(db)).find((row) => row.courseCode === body.code);
-    if (!current) return context.json({ error: "Disciplina não encontrada." }, 404);
-    if (current.status === "locked") return context.json({ error: "Conclua os pré-requisitos primeiro." }, 409);
+    const contestId = /^concurso-([1-9][0-9]*)$/.exec(body.code)?.[1];
+    let disciplineId: number | undefined;
+    if (contestId) {
+      const [subject] = await db.select<{ id: number }[]>(
+        "SELECT d.id FROM Discipline d JOIN LifeArea a ON a.id=d.lifeAreaId WHERE a.slug='concurso' AND d.id=?",
+        [Number(contestId)],
+      );
+      disciplineId = subject?.id;
+    } else {
+      const current = (await getProgrammingCurriculum(db)).find((row) => row.courseCode === body.code);
+      if (current?.status === "locked") return context.json({ error: "Conclua os pré-requisitos primeiro." }, 409);
+      disciplineId = current?.disciplineId;
+    }
+    if (!disciplineId) return context.json({ error: "Disciplina não encontrada." }, 404);
 
     await db.execute(
       "INSERT OR IGNORE INTO StudySession (startedAt, disciplineId, isActive, lifeAreaId, webClock) "
         + "SELECT ?, id, 1, lifeAreaId, 1 FROM Discipline WHERE id = ?",
-      [new Date().toISOString(), current.disciplineId],
+      [new Date().toISOString(), disciplineId],
     );
     const active = await activeSession();
     if (!active || active.courseCode !== body.code) {
@@ -104,10 +120,11 @@ export function studyRoutes(db: DatabaseClient) {
       [now.toISOString(), now.toISOString(), id],
     );
     const [record] = await db.select<WebStudySession[]>(
-      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE s.webClock = 1 AND s.id = ?", [id],
+      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.webClock = 1 AND s.id = ?", [id],
     );
     if (!record) return context.json({ error: "Sessão web não encontrada." }, 404);
     return context.json(record);
   });
+  addContestRoutes(app, db);
   return app;
 }
