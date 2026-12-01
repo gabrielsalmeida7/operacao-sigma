@@ -55,6 +55,17 @@ test("web exige autenticação, respeita pré-requisitos e mantém sessão e his
     const state = await (await get()).json();
     assert.equal(state.active, null);
     assert.deepEqual(state.history, [final]);
+
+    const completion = { scores: { theory: 8, practice: 8, project: 8, defense: 8 }, evidence: "Teste SQLite", criteriaConfirmed: true };
+    assert.equal((await app.request("/api/study/courses/CS101/complete", { method: "POST" })).status, 401);
+    assert.equal((await post("/api/study/courses/CS102/complete", completion)).status, 409);
+    assert.equal((await post("/api/study/courses/CS101/complete", { ...completion, criteriaConfirmed: false })).status, 400);
+    assert.equal((await post("/api/study/courses/CS101/complete", { ...completion, scores: { ...completion.scores, theory: 7.99 } })).status, 400);
+    assert.equal((await post("/api/study/courses/CS101/complete", completion)).status, 200);
+    const afterCompletion = await (await get()).json();
+    assert.equal(afterCompletion.courses.find((course: { code: string }) => course.code === "CS101").evidence, "Teste SQLite");
+    assert.equal(afterCompletion.courses.find((course: { code: string }) => course.code === "CS102").status, "available");
+    assert.equal((await post("/api/study/sessions", { code: "CS102" })).status, 200);
   } finally {
     database.client.close();
     await rm(directory, { recursive: true, force: true });

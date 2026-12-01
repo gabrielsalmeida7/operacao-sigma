@@ -4,6 +4,7 @@ export interface WebStudyCourse {
   hours: number;
   status: "locked" | "available" | "active" | "completed";
   missing: string[];
+  evidence?: string | null;
 }
 
 export interface WebStudySession {

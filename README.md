@@ -87,7 +87,7 @@ Ver [ROADMAP.md](ROADMAP.md) para melhorias futuras.
 
 ## Prévia web de Programação
 
-A prévia usa o SQLite do servidor para exibir o catálogo, iniciar e finalizar o cronômetro e consultar as últimas 50 sessões de Programação. O cronômetro continua após recarregar a página. Essa prévia registra a sessão no histórico, sem aplicar XP ou atualizar os relatórios agregados.
+A prévia usa o SQLite do servidor em três telas de Programação. Conhecimento mostra a grade e permite registrar conclusões. Estudo reúne o cronômetro e os materiais. Histórico exibe as últimas 50 sessões finalizadas. O cronômetro continua após recarregar a página. Essa prévia registra a sessão no histórico, sem aplicar XP ou atualizar os relatórios agregados.
 
 No Coolify, configure `SIGMA_WEB_USER` e `SIGMA_WEB_PASSWORD` como variáveis de execução. Use HTTPS. O navegador pede as credenciais ao abrir o site. Use credenciais exclusivas para o Sigma. O endpoint `/api/health` continua disponível para o healthcheck. Em execução local, use as mesmas variáveis com `npm run build` e `npm run server:start`.
 

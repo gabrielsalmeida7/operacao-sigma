@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import type { DatabaseClient } from "../src/lib/db/database";
-import { getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
-import { PROGRAMMING_COURSES } from "../src/lib/programming-plan";
+import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
+import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
 import type { WebStudySession } from "../src/lib/web-study";
 
 export function protectWebApp(app: Hono, username?: string, password?: string) {
@@ -45,12 +45,32 @@ export function studyRoutes(db: DatabaseClient) {
     const courses = PROGRAMMING_COURSES.map((course) => {
       const record = current.find((entry) => entry.courseCode === course.code);
       return { code: course.code, name: course.disciplineName, hours: course.hours,
-        status: record?.status ?? "locked", missing: record?.missing ?? course.prerequisites };
+        status: record?.status ?? "locked", missing: record?.missing ?? course.prerequisites, evidence: record?.evidence };
     });
     const history = await db.select<WebStudySession[]>(
       "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE s.endedAt IS NOT NULL ORDER BY s.endedAt DESC, s.id DESC LIMIT 50",
     );
     return context.json({ courses, active: await activeSession(), history });
+  });
+
+  app.post("/courses/:code/complete", async (context) => {
+    const body: unknown = await context.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || !("scores" in body) || !body.scores || typeof body.scores !== "object"
+      || !("evidence" in body) || typeof body.evidence !== "string" || body.evidence.trim().length === 0
+      || !("criteriaConfirmed" in body) || body.criteriaConfirmed !== true) {
+      return context.json({ error: "Informe as quatro notas, as evidências e a confirmação dos critérios." }, 400);
+    }
+    if (body.evidence.length > 2000) return context.json({ error: "A referência das evidências deve ter até 2.000 caracteres." }, 400);
+    const scores = body.scores as Record<string, unknown>;
+    if (!ASSESSMENT.every(({ key }) => typeof scores[key] === "number") || !evaluateAssessment(scores as AssessmentScores)?.passed) {
+      return context.json({ error: "A média deve ser de pelo menos 8,0 e cada componente precisa ter nota mínima 7,0." }, 400);
+    }
+    const code = context.req.param("code");
+    const entry = (await getProgrammingCurriculum(db)).find((row) => row.courseCode === code);
+    if (!entry) return context.json({ error: "Disciplina não encontrada." }, 404);
+    if (entry.status === "locked") return context.json({ error: "Conclua os pré-requisitos primeiro." }, 409);
+    await completeProgrammingCourse(db, code, scores as AssessmentScores, body.evidence, body.criteriaConfirmed);
+    return context.json({ completed: true });
   });
 
   app.post("/sessions", async (context) => {

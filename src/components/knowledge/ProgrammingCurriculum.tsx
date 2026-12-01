@@ -22,8 +22,8 @@ const STATUS: Record<CourseStatus, string> = {
 const INITIAL_SCORES = { theory: "", practice: "", project: "", defense: "" };
 const gradeFormat = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
-function CompletionForm({ code, name, onComplete, restoreFocus }: {
-  code: string;
+function CompletionForm({ name, onSubmit, onComplete, restoreFocus }: {
+  onSubmit: SaveCompletion;
   name: string;
   onComplete: () => void;
   restoreFocus: () => void;
@@ -38,13 +38,9 @@ function CompletionForm({ code, name, onComplete, restoreFocus }: {
     defense: grades.defense ? Number(grades.defense.replace(",", ".")) : NaN,
   };
   const assessment = evaluateAssessment(scores);
-  const queryClient = useQueryClient();
   const submission = useMutation({
-    mutationFn: async () => completeProgrammingCourse(await getDb(), code, scores, evidence, criteriaConfirmed),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: PROGRAMMING_CURRICULUM_QUERY });
-      onComplete();
-    },
+    mutationFn: () => onSubmit(scores, evidence, criteriaConfirmed),
+    onSuccess: onComplete,
   });
 
   return (
@@ -96,16 +92,45 @@ function CompletionForm({ code, name, onComplete, restoreFocus }: {
   );
 }
 
+type SaveCompletion = (scores: AssessmentScores, evidence: string, criteriaConfirmed: boolean) => Promise<unknown>;
+
 export function ProgrammingCurriculum() {
   const curriculum = useProgrammingCurriculum();
+  const queryClient = useQueryClient();
+  return <ProgrammingCurriculumView
+    courses={(curriculum.data ?? []).map((course) => ({
+      ...course, studyUrl: "/study?disciplina=" + course.disciplineId,
+    }))}
+    pending={curriculum.isPending}
+    retry={curriculum.isError ? () => void curriculum.refetch() : undefined}
+    save={async (code, scores, evidence, confirmed) => {
+      await completeProgrammingCourse(await getDb(), code, scores, evidence, confirmed);
+      await queryClient.invalidateQueries({ queryKey: PROGRAMMING_CURRICULUM_QUERY });
+    }}
+  />;
+}
+
+interface CurriculumRow {
+  courseCode: string;
+  status: CourseStatus;
+  missing: string[];
+  evidence?: string | null;
+  studyUrl: string;
+}
+
+export function ProgrammingCurriculumView({ courses, pending, retry, save }: {
+  courses: CurriculumRow[];
+  pending?: boolean;
+  retry?: () => void;
+  save: (code: string, ...args: Parameters<SaveCompletion>) => Promise<unknown>;
+}) {
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [notification, setNotification] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const registered = curriculum.data ?? [];
-  const progress = new Map(registered.map((course) => [course.courseCode, course]));
+  const progress = new Map(courses.map((course) => [course.courseCode, course]));
   const selected = PROGRAMMING_COURSES.find(({ code }) => code === selectedCode);
-  const completed = registered.filter(({ status }) => status === "completed").length;
+  const completed = courses.filter(({ status }) => status === "completed").length;
   const totalHours = PROGRAMMING_COURSES.reduce((sum, course) => sum + course.hours, 0);
 
   return (
@@ -117,15 +142,15 @@ export function ProgrammingCurriculum() {
         </p>
       </div>
       {notification && <p role="status" className="text-sm text-primary">{notification}</p>}
-      {curriculum.isPending && <p role="status" className="text-sm text-muted-foreground">Carregando currículo…</p>}
-      {curriculum.isError && (
+      {pending && <p role="status" className="text-sm text-muted-foreground">Carregando currículo…</p>}
+      {retry && (
         <div className="flex items-center gap-3" role="alert">
           <p>Não foi possível carregar a grade.</p>
-          <Button variant="outline" size="sm" onClick={() => curriculum.refetch()}>Tentar novamente</Button>
+          <Button variant="outline" size="sm" onClick={retry}>Tentar novamente</Button>
         </div>
       )}
 
-      {curriculum.isSuccess && PROGRAMMING_PLAN.map((block) => {
+      {!pending && !retry && PROGRAMMING_PLAN.map((block) => {
         const hours = block.courses.reduce((sum, course) => sum + course.hours, 0);
         const canStudy = block.courses.some(({ code }) => ["active", "available"].includes(progress.get(code)?.status ?? ""));
         const blockDone = block.courses.filter(({ code }) => progress.get(code)?.status === "completed").length;
@@ -156,7 +181,7 @@ export function ProgrammingCurriculum() {
                     {row && row.status !== "locked" && (
                       <div className="flex flex-wrap gap-2">
                         <Button asChild variant="outline" size="sm">
-                          <Link to={"/study?disciplina=" + row.disciplineId}>{row.status === "completed" ? "Revisar" : "Estudar"}</Link>
+                          <Link to={row.studyUrl}>{row.status === "completed" ? "Revisar" : "Estudar"}</Link>
                         </Button>
                         {row.status !== "completed" && (
                           <Button size="sm" variant="secondary" onClick={(event) => { trigger.current = event.currentTarget; setSelectedCode(course.code); }}>Registrar conclusão</Button>
@@ -174,7 +199,7 @@ export function ProgrammingCurriculum() {
       <Dialog open={selected !== undefined} onOpenChange={(open) => { if (!open) setSelectedCode(null); }}>
         {selected && (
           <CompletionForm
-            code={selected.code}
+            onSubmit={(...args) => save(selected.code, ...args)}
             name={selected.disciplineName}
             restoreFocus={() => (trigger.current?.isConnected ? trigger.current : heading.current)?.focus()}
             onComplete={() => {
