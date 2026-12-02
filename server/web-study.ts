@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import type { InitializedDatabase } from "./database";
 import { addContestRoutes, loadContests } from "./web-contests";
+import { addQuestionRoutes, loadWebQuestions, loadWebTqr } from "./web-questions";
 import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
 import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
 import type { WebStudySession } from "../src/lib/web-study";
@@ -55,7 +56,7 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
     const history = await db.select<WebStudySession[]>(
       "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.endedAt IS NOT NULL ORDER BY s.endedAt DESC, s.id DESC LIMIT 50",
     );
-    return context.json({ courses, active: await activeSession(), history, contests: await loadContests(db) });
+    return context.json({ courses, active: await activeSession(), history, contests: await loadContests(db), questions: await loadWebQuestions(db), tqr: await loadWebTqr(db) });
   });
 
   app.post("/courses/:code/complete", async (context) => {
@@ -104,7 +105,7 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
       [new Date().toISOString(), disciplineId],
     );
     const active = await activeSession();
-    if (!active || active.courseCode !== body.code) {
+    if (!active || active.courseCode !== body.code || (await loadWebTqr(db))?.sessionId === active.id) {
       return context.json({ error: "Já há uma sessão em andamento." }, 409);
     }
     return context.json(active);
@@ -113,6 +114,8 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   app.post("/sessions/:id/finish", async (context) => {
     const id = Number(context.req.param("id"));
     if (!Number.isSafeInteger(id) || id <= 0) return context.json({ error: "Sessão inválida." }, 400);
+    const [tqr] = await db.select<{ sessionId: number }[]>("SELECT sessionId FROM WebTqrSession WHERE sessionId=?", [id]);
+    if (tqr) return context.json({ error: "Finalize o TQR na etapa de questões." }, 409);
     const now = new Date();
     await db.execute(
       "UPDATE StudySession SET endedAt = ?, isActive = 0, durationSec = MAX(0, unixepoch(?) - unixepoch(startedAt)) "
@@ -126,5 +129,6 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
     return context.json(record);
   });
   addContestRoutes(app, db);
+  addQuestionRoutes(app, db);
   return app;
 }

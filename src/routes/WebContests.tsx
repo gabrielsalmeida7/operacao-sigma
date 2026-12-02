@@ -9,7 +9,7 @@ import { formatDateBR } from "@/lib/dates";
 import { BLOCK_TYPE_LABELS } from "@/lib/study-cycles/constants";
 import { ESTRATEGIA_ATRF_COURSES } from "@/lib/study-cycles/estrategiaCatalog";
 import type { CycleBlockType } from "@/lib/db/types";
-import { contestCourseCode, requestWebStudy, WEB_STUDY_QUERY, type WebCycleBlock, type WebStudyState } from "@/lib/web-study";
+import { contestCourseCode, requestWebStudy, WEB_STUDY_QUERY, type WebContestCycle, type WebContestEdital, type WebCycleBlock, type WebStudyState } from "@/lib/web-study";
 
 const panel = "space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5";
 const selectClass = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -25,14 +25,22 @@ function useContestAction() {
 export function WebEditals() {
   const { contests: { editals, subjects } } = useOutletContext<WebStudyState>();
   const [editing, setEditing] = useState(false);
+  const [activeEdital, setActiveEdital] = useState<WebContestEdital | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const action = useContestAction();
+
+  function openForm(edital: WebContestEdital | null) {
+    action.reset();
+    setActiveEdital(edital);
+    setSelected(edital?.subjectIds ?? []);
+    setEditing(true);
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     action.mutate({ path: "/editals", body: {
-      name: fields.get("name"), organ: fields.get("organ"), examDate: fields.get("examDate"), notes: fields.get("notes"), subjectIds: selected,
+      id: activeEdital?.id, name: fields.get("name"), organ: fields.get("organ"), examDate: fields.get("examDate"), notes: fields.get("notes"), subjectIds: selected,
     } }, { onSuccess: () => { setEditing(false); setSelected([]); } });
   }
 
@@ -40,19 +48,20 @@ export function WebEditals() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold tracking-tight">Editais</h1>
-        {!editing && <Button onClick={() => setEditing(true)}>Novo edital</Button>}
+        {!editing && <Button onClick={() => openForm(null)}>Novo edital</Button>}
       </header>
       {editing && (
-        <form className={panel} onSubmit={save}>
+        <form key={activeEdital?.id ?? "new"} className={panel} onSubmit={save}>
+          <h2 className="text-lg font-semibold">{activeEdital ? "Editar edital" : "Novo edital"}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5"><Label htmlFor="edital-name">Nome do edital</Label><Input id="edital-name" name="name" required maxLength={150} /></div>
-            <div className="space-y-1.5"><Label htmlFor="edital-organ">Órgão</Label><Input id="edital-organ" name="organ" maxLength={150} /></div>
-            <div className="space-y-1.5"><Label htmlFor="edital-date">Data da prova</Label><Input id="edital-date" name="examDate" type="date" required /></div>
-            <div className="space-y-1.5"><Label htmlFor="edital-notes">Observações</Label><Input id="edital-notes" name="notes" maxLength={2000} /></div>
+            <div className="space-y-1.5"><Label htmlFor="edital-name">Nome do edital</Label><Input id="edital-name" name="name" autoFocus defaultValue={activeEdital?.name ?? ""} required maxLength={150} /></div>
+            <div className="space-y-1.5"><Label htmlFor="edital-organ">Órgão</Label><Input id="edital-organ" name="organ" defaultValue={activeEdital?.organ ?? ""} maxLength={150} /></div>
+            <div className="space-y-1.5"><Label htmlFor="edital-date">Data da prova</Label><Input id="edital-date" name="examDate" type="date" defaultValue={activeEdital?.examDate.slice(0, 10) ?? ""} required /></div>
+            <div className="space-y-1.5"><Label htmlFor="edital-notes">Observações</Label><Input id="edital-notes" name="notes" defaultValue={activeEdital?.notes ?? ""} maxLength={2000} /></div>
           </div>
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Matérias do edital</legend>
-            <p className="text-sm text-muted-foreground">A ordem em que você marcar as matérias será usada no ciclo.</p>
+            <p className="text-sm text-muted-foreground">A ordem em que você marcar as matérias será usada ao criar o ciclo. Ajuste a fila ativa em Ciclos.</p>
             <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
               {subjects.map((subject) => (
                 <label key={subject.id} className="flex items-start gap-2 text-sm">
@@ -67,7 +76,7 @@ export function WebEditals() {
           {action.error && <p role="alert" className="text-sm text-destructive">{action.error.message}</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!selected.length || action.isPending}>{action.isPending ? "Salvando…" : "Salvar edital"}</Button>
-            <Button type="button" variant="outline" onClick={() => { setEditing(false); setSelected([]); action.reset(); }}>Cancelar</Button>
+            <Button type="button" variant="outline" disabled={action.isPending} onClick={() => { setEditing(false); setSelected([]); action.reset(); }}>Cancelar</Button>
           </div>
         </form>
       )}
@@ -84,7 +93,10 @@ export function WebEditals() {
                   <li key={id}>{subjects.find((subject) => subject.id === id)?.name}</li>
                 ))}</ul>
               ) : <p className="text-sm text-muted-foreground">Este edital está sem matérias vinculadas.</p>}
-              <Button asChild variant="outline" size="sm"><Link to={"/cycles?edital=" + edital.id}>Ver ciclo</Link></Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" disabled={editing} onClick={() => openForm(edital)}>Editar edital</Button>
+                <Button asChild variant="outline" size="sm"><Link to={"/cycles?edital=" + edital.id}>Ver ciclo</Link></Button>
+              </div>
             </div>
           </details>
         ))}
@@ -97,9 +109,68 @@ function blockTitle(block: WebCycleBlock) {
   return block.disciplineName ?? (BLOCK_TYPE_LABELS[block.blockType as CycleBlockType] || "Bloco de estudo");
 }
 
+function CycleOrderEditor({ cycle, onClose }: { cycle: WebContestCycle; onClose: () => void }) {
+  const [order, setOrder] = useState(() => cycle.blocks.map(({ id }) => id));
+  const [revision] = useState(cycle.updatedAt);
+  const [minutes, setMinutes] = useState(String(cycle.sessionMinutes));
+  const blocks = new Map(cycle.blocks.map((block) => [block.id, block]));
+  const locked = new Set(cycle.lockedBlockIds);
+  const action = useContestAction();
+  const client = useQueryClient();
+  const stale = revision !== cycle.updatedAt;
+
+  function canMove(index: number, destination: number) {
+    return !action.isPending && !stale && destination >= 0 && destination < order.length
+      && !locked.has(order[index]!) && !locked.has(order[destination]!);
+  }
+
+  function move(index: number, destination: number) {
+    if (!canMove(index, destination)) return;
+    const reordered = [...order];
+    [reordered[index], reordered[destination]] = [reordered[destination]!, reordered[index]!];
+    setOrder(reordered);
+  }
+
+  return (
+    <form className={panel} onSubmit={(event) => {
+      event.preventDefault();
+      action.mutate({ path: "/cycles/" + cycle.id + "/order", body: {
+        revision, blockIds: order, sessionMinutes: Number(minutes),
+      } }, { onSuccess: onClose, onError: () => void client.invalidateQueries({ queryKey: WEB_STUDY_QUERY }) });
+    }}>
+      <h2 className="text-lg font-semibold">Ajustar fila</h2>
+      <p className="text-sm text-muted-foreground">Reordene os blocos pendentes. Os blocos concluídos nesta volta e o bloco com cronômetro em andamento ficam fixos.</p>
+      <div className="max-w-44 space-y-1.5">
+        <Label htmlFor="cycle-adjust-minutes">Minutos por bloco</Label>
+        <Input id="cycle-adjust-minutes" type="number" min={5} max={180} required value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+      </div>
+      <ol aria-label="Nova ordem do ciclo" className="divide-y divide-border rounded-lg border border-border">
+        {order.map((id, index) => {
+          const block = blocks.get(id);
+          if (!block) return null;
+          const title = blockTitle(block);
+          return <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+            <span className="min-w-0 break-words"><span className="mr-2 tabular-nums text-muted-foreground">{index + 1}.</span>{title}</span>
+            {locked.has(id) ? <Badge variant="outline">Fixo</Badge> : <div className="flex gap-1.5">
+              <Button type="button" size="sm" variant="outline" aria-label={"Subir " + title} disabled={!canMove(index, index - 1)} onClick={() => move(index, index - 1)}>Subir</Button>
+              <Button type="button" size="sm" variant="outline" aria-label={"Descer " + title} disabled={!canMove(index, index + 1)} onClick={() => move(index, index + 1)}>Descer</Button>
+            </div>}
+          </li>;
+        })}
+      </ol>
+      {(stale || action.error) && <p role="alert" className="text-sm text-destructive">{stale ? "O ciclo mudou. Feche e abra a edição para carregar a fila atual." : action.error?.message}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={action.isPending || stale}>{action.isPending ? "Salvando…" : "Salvar ajustes"}</Button>
+        <Button type="button" variant="outline" disabled={action.isPending} onClick={onClose}>Cancelar</Button>
+      </div>
+    </form>
+  );
+}
+
 export function WebCycles() {
-  const { contests: { editals, cycle } } = useOutletContext<WebStudyState>();
+  const { contests: { editals, cycle }, tqr } = useOutletContext<WebStudyState>();
   const [search] = useSearchParams();
+  const [adjusting, setAdjusting] = useState(false);
   const eligible = editals.filter((edital) => edital.subjectIds.length > 0);
   const [choice, setChoice] = useState(search.get("edital") ?? "");
   const [minutes, setMinutes] = useState("50");
@@ -125,17 +196,21 @@ export function WebCycles() {
             {current?.studyHint && <p className="text-sm text-muted-foreground">{current.studyHint}</p>}
             {current && <div className="flex flex-wrap gap-2">
               {current.disciplineId !== null && <Button asChild><Link to={"/study?area=concurso&disciplina=" + contestCourseCode(current.disciplineId)}>Estudar matéria</Link></Button>}
-              <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({
-                path: "/cycles/" + cycle.id + "/complete", body: { block: cycle.currentBlockNumber, lap: cycle.currentLap },
+              {current.disciplineId !== null && <Button asChild variant="outline"><Link to="/study?area=concurso&modo=tqr">{tqr ? "Retomar TQR" : "Iniciar TQR"}</Link></Button>}
+              <Button variant="outline" disabled={action.isPending || adjusting || Boolean(tqr)} onClick={() => action.mutate({
+                path: "/cycles/" + cycle.id + "/complete", body: { block: cycle.currentBlockNumber, lap: cycle.currentLap, revision: cycle.updatedAt },
               })}>Concluir bloco</Button>
             </div>}
           </section>
-          {cycle.blocks.length > 0 && <ol aria-label="Ordem do ciclo" className="divide-y divide-border rounded-lg border border-border bg-card">
-            {cycle.blocks.map((block) => <li key={block.blockNumber} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-              <span><span className="mr-2 tabular-nums text-muted-foreground">{block.blockNumber}.</span>{blockTitle(block)}</span>
-              {block.blockNumber === cycle.currentBlockNumber && <Badge>Próximo</Badge>}
-            </li>)}
-          </ol>}
+          {adjusting ? <CycleOrderEditor key={cycle.id} cycle={cycle} onClose={() => setAdjusting(false)} /> : cycle.blocks.length > 0 && <>
+            <div className="flex justify-end"><Button variant="outline" disabled={action.isPending} onClick={() => setAdjusting(true)}>Ajustar fila</Button></div>
+            <ol aria-label="Ordem do ciclo" className="divide-y divide-border rounded-lg border border-border bg-card">
+              {cycle.blocks.map((block) => <li key={block.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                <span><span className="mr-2 tabular-nums text-muted-foreground">{block.blockNumber}.</span>{blockTitle(block)}</span>
+                {block.blockNumber === cycle.currentBlockNumber && <Badge>Próximo</Badge>}
+              </li>)}
+            </ol>
+          </>}
         </>
       ) : eligible.length > 0 ? (
         <form className={panel} onSubmit={(event) => {
@@ -165,8 +240,8 @@ export function WebCycles() {
 
 const guide = [
   ["Abra o edital", "Confira a data da prova e as matérias que entram na sua preparação."],
-  ["Siga a fila do ciclo", "Abra o próximo bloco e use Estudar matéria para iniciar o cronômetro com a disciplina selecionada."],
-  ["Registre o que você fez", "Finalize o cronômetro para gravar a sessão no Histórico. Volte a Ciclos e conclua o bloco quando terminar a atividade planejada."],
+  ["Siga a fila do ciclo", "Abra o próximo bloco e escolha Iniciar TQR para seguir as fases, ou Estudar matéria para usar o cronômetro livre."],
+  ["Registre o que você fez", "No TQR, salve o resultado das questões para concluir o bloco. Com o cronômetro livre, finalize a sessão e conclua o bloco em Ciclos."],
 ];
 
 export function WebCycleGuide() {

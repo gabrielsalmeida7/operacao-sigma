@@ -99,6 +99,60 @@ test("web exige autenticação, respeita pré-requisitos e mantém sessão e his
     assert.equal(restored.contests.cycle.currentLap, 2);
     assert.equal(restored.contests.cycle.currentBlockNumber, 1);
     assert.ok(restored.history.some((item: { id: number; area: string }) => item.id === contestSession.id && item.area === "concurso"));
+
+    const cycle = restored.contests.cycle;
+    const orderPath = "/api/study/cycles/" + cycle.id + "/order";
+    const [firstBlock, secondBlock] = cycle.blocks;
+    const newOrder = { revision: cycle.updatedAt, blockIds: [secondBlock.id, firstBlock.id], sessionMinutes: 35 };
+    const revisedEdital = {
+      ...original, id: editalId, name: "Edital revisto", organ: "Órgão de teste", notes: "Nova data",
+      examDate: "2027-04-17", subjectIds: [firstSubject.id, secondSubject.id],
+    };
+    await database.client.execute("UPDATE EditalDiscipline SET weight=3 WHERE editalId=? AND disciplineId=?", [editalId, secondSubject.id]);
+    assert.equal((await post("/api/study/editals", { ...revisedEdital, id: editalId + 1 })).status, 404);
+    assert.equal((await post("/api/study/editals", { ...revisedEdital, subjectIds: [999999] })).status, 400);
+    assert.equal((await (await get()).json()).contests.editals[0].name, original.name);
+    assert.equal((await post("/api/study/editals", revisedEdital)).status, 200);
+    const afterEdit = (await (await get()).json()).contests;
+    assert.deepEqual(afterEdit.editals, [revisedEdital]);
+    assert.deepEqual(afterEdit.cycle, cycle);
+    assert.deepEqual(await database.client.select("SELECT weight FROM EditalDiscipline WHERE editalId=? AND disciplineId=?", [editalId, secondSubject.id]), [{ weight: 3 }]);
+
+    const previousCompletions = () => database.client.select(
+      "SELECT c.id, b.id AS blockId, c.weekColor, c.completedAt FROM StudyCycleCompletion c "
+      + "JOIN StudyCycleBlock b ON b.cycleId=c.cycleId AND b.blockNumber=c.blockNumber WHERE c.cycleId=? AND c.lap=1 ORDER BY c.id",
+      [cycle.id],
+    );
+    const completed = await previousCompletions();
+    assert.equal(completed.length, 2);
+    assert.equal((await post(orderPath, { ...newOrder, blockIds: [firstBlock.id, firstBlock.id] })).status, 400);
+    assert.equal((await post(orderPath, { ...newOrder, blockIds: [firstBlock.id, 999999] })).status, 409);
+    assert.equal((await post(orderPath, { ...newOrder, revision: "stale" })).status, 409);
+
+    const activeContest = await (await post("/api/study/sessions", { code: "concurso-" + secondSubject.id })).json();
+    assert.deepEqual((await (await get()).json()).contests.cycle.lockedBlockIds, [firstBlock.id]);
+    assert.equal((await post(orderPath, newOrder)).status, 409);
+    await post("/api/study/sessions/" + activeContest.id + "/finish", {});
+
+    assert.equal((await post(orderPath, newOrder)).status, 200);
+    assert.equal((await post(orderPath, newOrder)).status, 409);
+    assert.equal((await post(finishBlock, { block: 1, lap: 2, revision: cycle.updatedAt })).status, 409);
+    database.client.close();
+    database = await initializeDatabase(directory);
+    app = createApp();
+    const reordered = (await (await get()).json()).contests.cycle;
+    assert.deepEqual(reordered.blocks.map((block: { id: number }) => block.id), newOrder.blockIds);
+    assert.equal(reordered.blocks[0].disciplineId, firstSubject.id);
+    assert.equal(reordered.currentBlockNumber, 1);
+    assert.equal(reordered.currentLap, 2);
+    assert.equal(reordered.sessionMinutes, 35);
+    assert.deepEqual(await previousCompletions(), completed);
+
+    assert.equal((await post(finishBlock, { block: 1, lap: 2, revision: reordered.updatedAt })).status, 200);
+    const progressed = (await (await get()).json()).contests.cycle;
+    assert.equal(progressed.currentBlockNumber, 2);
+    assert.deepEqual(progressed.lockedBlockIds, [secondBlock.id]);
+    assert.equal((await post(orderPath, { ...newOrder, revision: progressed.updatedAt, blockIds: [firstBlock.id, secondBlock.id] })).status, 409);
   } finally {
     database.client.close();
     await rm(directory, { recursive: true, force: true });

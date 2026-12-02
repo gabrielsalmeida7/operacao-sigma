@@ -5,8 +5,19 @@ import { lapColor } from "../src/lib/study-cycles/constants";
 import type { WebContestCycle, WebContestEdital, WebContestState, WebContestSubject, WebCycleBlock } from "../src/lib/web-study";
 
 type Store = InitializedDatabase["client"];
-type Cycle = Omit<WebContestCycle, "blocks">;
-const currentCycleSql = "SELECT id, name, editalId, currentBlockNumber, currentLap, sessionMinutes FROM StudyCycle WHERE isActive = 1 ORDER BY id DESC LIMIT 1";
+type Cycle = Omit<WebContestCycle, "blocks" | "lockedBlockIds">;
+type PositionedBlock = Pick<WebCycleBlock, "id" | "blockNumber"> & { dayNumber: number; slotInDay: number };
+const completionsSql = "SELECT blockNumber FROM StudyCycleCompletion WHERE cycleId=? AND lap=?";
+const activeContestSql = "SELECT 1 FROM StudySession s JOIN Discipline d ON d.id=s.disciplineId "
+  + "JOIN LifeArea a ON a.id=COALESCE(s.lifeAreaId,d.lifeAreaId) WHERE s.webClock=1 AND s.isActive=1 AND a.slug='concurso' LIMIT 1";
+const positionsSql = "SELECT id, blockNumber, dayNumber, slotInDay FROM StudyCycleBlock WHERE cycleId=? ORDER BY blockNumber";
+
+function lockedBlockIds(blocks: Pick<WebCycleBlock, "id" | "blockNumber">[], current: number, completion: { blockNumber: number }[], timerActive: boolean) {
+  const completed = new Set(completion.map(({ blockNumber }) => blockNumber));
+  return blocks.filter(({ blockNumber }) => blockNumber < current || completed.has(blockNumber) || (timerActive && blockNumber === current))
+    .map(({ id }) => id);
+}
+const currentCycleSql = "SELECT id, name, editalId, currentBlockNumber, currentLap, sessionMinutes, updatedAt FROM StudyCycle WHERE isActive = 1 ORDER BY id DESC LIMIT 1";
 
 export async function loadContests(db: Store): Promise<WebContestState> {
   const subjects = await db.select<WebContestSubject[]>(
@@ -20,13 +31,19 @@ export async function loadContests(db: Store): Promise<WebContestState> {
   );
   const [cycle] = await db.select<Cycle[]>(currentCycleSql);
   const blocks = cycle ? await db.select<WebCycleBlock[]>(
-    "SELECT b.blockNumber, b.blockType, b.disciplineId, d.name AS disciplineName, b.thematicFocus, b.studyHint FROM StudyCycleBlock b LEFT JOIN Discipline d ON d.id = b.disciplineId WHERE b.cycleId = ? ORDER BY b.blockNumber",
+    "SELECT b.id, b.blockNumber, b.blockType, b.disciplineId, d.name AS disciplineName, b.thematicFocus, b.studyHint FROM StudyCycleBlock b LEFT JOIN Discipline d ON d.id = b.disciplineId WHERE b.cycleId = ? ORDER BY b.blockNumber",
     [cycle.id],
   ) : [];
   return {
     subjects,
     editals: editals.map((edital) => ({ ...edital, subjectIds: links.filter((link) => link.editalId === edital.id).map((link) => link.disciplineId) })),
-    cycle: cycle ? { ...cycle, blocks } : null,
+    cycle: cycle ? {
+      ...cycle, blocks, lockedBlockIds: lockedBlockIds(
+        blocks, cycle.currentBlockNumber,
+        await db.select<{ blockNumber: number }[]>(completionsSql, [cycle.id, cycle.currentLap]),
+        (await db.select<unknown[]>(activeContestSql)).length > 0,
+      ),
+    } : null,
   };
 }
 
@@ -35,8 +52,28 @@ function validDate(value: string): boolean {
   const parsed = Date.parse(value);
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
 }
-function readCycle(database: Database.Database) {
+function nextCycleRevision(previous: string) {
+  return new Date(Math.max(Date.now(), (Date.parse(previous) || 0) + 1)).toISOString();
+}
+export function readCycle(database: Database.Database) {
   return database.prepare(currentCycleSql).get() as Cycle | undefined;
+}
+
+export function advanceCycle(database: Database.Database, current: Cycle, now: string) {
+  const numbers = (database.prepare("SELECT blockNumber FROM StudyCycleBlock WHERE cycleId=? ORDER BY blockNumber").all(current.id) as { blockNumber: number }[])
+    .map((row) => row.blockNumber);
+  const index = numbers.indexOf(current.currentBlockNumber);
+  if (index < 0) return false;
+  const completed = new Set((database.prepare(completionsSql).all(current.id, current.currentLap) as { blockNumber: number }[])
+    .map(({ blockNumber }) => blockNumber));
+  const pending = numbers.slice(index + 1).find((number) => !completed.has(number));
+  const next = pending ?? numbers[0]!;
+  const lap = pending === undefined ? current.currentLap + 1 : current.currentLap;
+  database.prepare("INSERT OR IGNORE INTO StudyCycleCompletion (cycleId, blockNumber, lap, weekColor, completedAt) VALUES (?,?,?,?,?)")
+    .run(current.id, current.currentBlockNumber, current.currentLap, lapColor(current.currentLap).hex, now);
+  database.prepare("UPDATE StudyCycle SET currentBlockNumber=?, currentLap=?, weekColorIndex=?, updatedAt=? WHERE id=?")
+    .run(next, lap, (lap - 1) % 6, nextCycleRevision(current.updatedAt), current.id);
+  return true;
 }
 
 export function addContestRoutes(app: Hono, db: Store) {
@@ -56,16 +93,34 @@ export function addContestRoutes(app: Hono, db: Store) {
     const organ = typeof payload.organ === "string" ? payload.organ.trim() : "";
     const notes = typeof payload.notes === "string" ? payload.notes.trim() : "";
     const ids: number[] = [...new Set(payload.subjectIds)];
-    const id = db.atomic((database) => {
+    const inputId = payload.id;
+    if (inputId !== undefined && (typeof inputId !== "number" || !Number.isSafeInteger(inputId) || inputId < 1)) {
+      return context.json({ error: "Edital inválido." }, 400);
+    }
+    const result = db.atomic((database) => {
       const allowed = new Set((database.prepare(contestSubjectsSql).all() as { id: number }[]).map((row) => row.id));
-      if (ids.some((id) => !allowed.has(id))) return null;
-      const saved = database.prepare("INSERT INTO TargetEdital (name, organ, examDate, notes, createdAt) VALUES (?,?,?,?,?)")
-        .run(name, organ || null, date, notes || null, new Date().toISOString());
-      const link = database.prepare("INSERT INTO EditalDiscipline (editalId, disciplineId) VALUES (?,?)");
-      for (const disciplineId of ids) link.run(saved.lastInsertRowid, disciplineId);
-      return Number(saved.lastInsertRowid);
+      if (ids.some((id) => !allowed.has(id))) return { invalidSubjects: true };
+      const id = typeof inputId === "number" ? inputId : Number(database.prepare(
+        "INSERT INTO TargetEdital (name, organ, examDate, notes, createdAt) VALUES (?,?,?,?,?)",
+      ).run(name, organ || null, date, notes || null, new Date().toISOString()).lastInsertRowid);
+      if (typeof inputId === "number") {
+        const saved = database.prepare("UPDATE TargetEdital SET name=?, organ=?, examDate=?, notes=? WHERE id=? AND isActive=1")
+          .run(name, organ || null, date, notes || null, id);
+        if (!saved.changes) return { missing: true };
+      }
+      const old = database.prepare("SELECT disciplineId, weight FROM EditalDiscipline WHERE editalId=? ORDER BY id")
+        .all(id) as { disciplineId: number; weight: number }[];
+      if (old.length !== ids.length || old.some((row, index) => row.disciplineId !== ids[index])) {
+        const weights = new Map(old.map((row) => [row.disciplineId, row.weight]));
+        database.prepare("DELETE FROM EditalDiscipline WHERE editalId=?").run(id);
+        const link = database.prepare("INSERT INTO EditalDiscipline (editalId, disciplineId, weight) VALUES (?,?,?)");
+        for (const disciplineId of ids) link.run(id, disciplineId, weights.get(disciplineId) ?? 1);
+      }
+      return { id };
     });
-    return id === null ? context.json({ error: "Uma ou mais matérias são inválidas." }, 400) : context.json({ id }, 201);
+    if ("invalidSubjects" in result) return context.json({ error: "Uma ou mais matérias são inválidas." }, 400);
+    if ("missing" in result) return context.json({ error: "Edital não encontrado." }, 404);
+    return context.json(result, inputId === undefined ? 201 : 200);
   });
 
   app.post("/cycles", async (context) => {
@@ -93,25 +148,60 @@ export function addContestRoutes(app: Hono, db: Store) {
     return "error" in result ? context.json(result, 409) : context.json(result);
   });
 
-  app.post("/cycles/:id/complete", async (context) => {
+  app.post("/cycles/:id/order", async (context) => {
     const id = Number(context.req.param("id"));
-    const body = await context.req.json<{ block?: number; lap?: number }>().catch(() => null);
+    const payload = await context.req.json<{ revision?: string; blockIds?: number[]; sessionMinutes?: number }>().catch(() => null);
+    const ids = payload?.blockIds;
+    const minutes = payload?.sessionMinutes;
+    if (typeof payload?.revision !== "string" || !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length
+      || !ids.every((blockId) => Number.isSafeInteger(blockId) && blockId > 0)
+      || typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 5 || minutes > 180) {
+      return context.json({ error: "Confira a ordem dos blocos e a duração de 5 a 180 minutos." }, 400);
+    }
     const result = db.atomic((database) => {
       const current = readCycle(database);
-      if (!current || current.id !== id || current.currentBlockNumber !== body?.block || current.currentLap !== body?.lap) return false;
-      const numbers = (database.prepare("SELECT blockNumber FROM StudyCycleBlock WHERE cycleId=? ORDER BY blockNumber").all(id) as { blockNumber: number }[])
-        .map((row) => row.blockNumber);
-      const index = numbers.indexOf(current.currentBlockNumber);
-      if (index < 0) return false;
-      const next = numbers[index + 1] ?? numbers[0]!;
-      const lap = index === numbers.length - 1 ? current.currentLap + 1 : current.currentLap;
-      const now = new Date().toISOString();
-      database.prepare("INSERT OR IGNORE INTO StudyCycleCompletion (cycleId, blockNumber, lap, weekColor, completedAt) VALUES (?,?,?,?,?)")
-        .run(id, current.currentBlockNumber, current.currentLap, lapColor(current.currentLap).hex, now);
-      database.prepare("UPDATE StudyCycle SET currentBlockNumber=?, currentLap=?, weekColorIndex=?, updatedAt=? WHERE id=?")
-        .run(next, lap, (lap - 1) % 6, now, id);
+      if (!current || current.id !== id || current.updatedAt !== payload.revision) return false;
+      const before = database.prepare(positionsSql).all(id) as PositionedBlock[];
+      const byId = new Map(before.map((block) => [block.id, block]));
+      if (ids.length !== before.length || ids.some((blockId) => !byId.has(blockId))) return false;
+      const completions = database.prepare(completionsSql).all(id, current.currentLap) as { blockNumber: number }[];
+      const fixed = new Set(lockedBlockIds(before, current.currentBlockNumber, completions, Boolean(database.prepare(activeContestSql).get())));
+      if (before.some((block, index) => fixed.has(block.id) && ids[index] !== block.id)) return false;
+
+      const moves = ids.flatMap((blockId, index) => {
+        const block = byId.get(blockId)!;
+        const slot = before[index]!;
+        return block.id === slot.id ? [] : [{ block, slot }];
+      });
+      // As conclusões usam o número do bloco como referência. Mova as referências em duas fases para evitar colisões.
+      const relocateBlock = database.prepare("UPDATE StudyCycleBlock SET blockNumber=? WHERE cycleId=? AND id=?");
+      const relocateCompletion = database.prepare("UPDATE StudyCycleCompletion SET blockNumber=? WHERE cycleId=? AND blockNumber=?");
+      const assignSlot = database.prepare("UPDATE StudyCycleBlock SET blockNumber=?, dayNumber=?, slotInDay=?, isManualOverride=1 WHERE cycleId=? AND id=?");
+      for (const { block } of moves) {
+        relocateBlock.run(-block.id, id, block.id);
+        relocateCompletion.run(-block.id, id, block.blockNumber);
+      }
+      for (const { block, slot } of moves) {
+        assignSlot.run(slot.blockNumber, slot.dayNumber, slot.slotInDay, id, block.id);
+        relocateCompletion.run(slot.blockNumber, id, -block.id);
+      }
+      const revision = nextCycleRevision(current.updatedAt);
+      database.prepare("UPDATE StudyCycle SET sessionMinutes=?, updatedAt=? WHERE id=?").run(minutes, revision, id);
       return true;
     });
-    return result ? context.json({ completed: true }) : context.json({ error: "O bloco atual mudou. Atualize o ciclo." }, 409);
+    return result ? context.json({ updated: true }) : context.json({ error: "O ciclo mudou ou a ordem move um bloco fixo. Atualize a fila e tente novamente." }, 409);
+  });
+
+  app.post("/cycles/:id/complete", async (context) => {
+    const id = Number(context.req.param("id"));
+    const body = await context.req.json<{ block?: number; lap?: number; revision?: string }>().catch(() => null);
+    const result = db.atomic((database) => {
+      const current = readCycle(database);
+      if (!current || current.id !== id || current.currentBlockNumber !== body?.block || current.currentLap !== body?.lap
+        || (body.revision !== undefined && body.revision !== current.updatedAt)) return false;
+      const runningTqr = database.prepare("SELECT 1 FROM WebTqrSession t JOIN StudySession s ON s.id=t.sessionId WHERE s.isActive=1").get();
+      return !runningTqr && advanceCycle(database, current, new Date().toISOString());
+    });
+    return result ? context.json({ completed: true }) : context.json({ error: "O bloco atual mudou ou há um TQR em andamento. Confira a sessão de estudo." }, 409);
   });
 }

@@ -8,6 +8,7 @@ import { ProgrammingCurriculumView } from "@/components/knowledge/ProgrammingCur
 import { cn, formatDuration } from "@/lib/utils";
 import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as studyKey, type WebStudyState } from "@/lib/web-study";
 import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
+import { WebQuestionForm, WebQuestionHistory, WebTqr } from "@/routes/WebQuestions";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const pages = [
@@ -56,10 +57,10 @@ function WebLayout() {
             </NavLink>
           ))}
         </nav>
-        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to={study.data.active.area === "concurso" ? "/study?area=concurso" : "/study"}>Sessão em andamento</Link>}
+        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to={study.data.active.area === "concurso" ? "/study?area=concurso" + (study.data.tqr ? "&modo=tqr" : "") : "/study"}>Sessão em andamento</Link>}
       </aside>
       <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-8">
-        {study.isPending ? <p role="status" className="text-muted-foreground">Carregando Programação…</p>
+        {study.isPending ? <p role="status" className="text-muted-foreground">Carregando estudos…</p>
           : study.isError ? (
             <div role="alert" className="space-y-3">
               <p>{study.error.message}</p>
@@ -94,12 +95,14 @@ function WebKnowledge() {
 }
 
 function WebStudy() {
-  const { active, courses, contests } = useOutletContext<WebStudyState>();
+  const state = useOutletContext<WebStudyState>();
+  const { active, courses, contests, tqr } = state;
   const contestPage = useContestArea();
   const client = useQueryClient();
   const [search, setSearch] = useSearchParams();
   const [clock, setClock] = useState(Date.now);
   const contestStudy = active ? active.area === "concurso" : contestPage;
+  const tqrMode = contestStudy && (Boolean(tqr) || (!active && search.get("modo") === "tqr"));
   const options = contestStudy
     ? contests.subjects.map((subject) => ({ code: contestCourseCode(subject.id), name: subject.name, status: "available", missing: [] }))
     : courses;
@@ -126,7 +129,17 @@ function WebStudy() {
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-bold tracking-tight">Estudo · {contestStudy ? "Concursos" : "Programação"}</h1>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      {contestStudy && <nav aria-label="Modo de estudo" className="flex flex-wrap gap-2">
+        <Button asChild variant={tqrMode ? "outline" : "secondary"}>
+          <Link to={"/study?area=concurso" + (course ? "&disciplina=" + course.code : "")} aria-current={!tqrMode ? "page" : undefined}>Cronômetro livre</Link>
+        </Button>
+        <Button asChild variant={tqrMode ? "secondary" : "outline"}>
+          <Link to="/study?area=concurso&modo=tqr" aria-current={tqrMode ? "page" : undefined}>TQR do ciclo</Link>
+        </Button>
+      </nav>}
+      {active && contestStudy && Boolean(tqr) !== (search.get("modo") === "tqr") &&
+        <p className="text-sm text-muted-foreground">Finalize a sessão em andamento para trocar de modo.</p>}
+      {tqrMode ? <WebTqr state={state} /> : <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <section aria-labelledby="web-clock-heading" className="space-y-5 rounded-lg border border-border bg-card p-5 xl:col-start-1 xl:row-start-1">
           <h2 id="web-clock-heading" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" aria-hidden /> Cronômetro</h2>
           <div className="space-y-2">
@@ -158,19 +171,21 @@ function WebStudy() {
           {selectedSubject.bookmarkNote && <p className="whitespace-pre-wrap text-sm">{selectedSubject.bookmarkNote}</p>}
           <Button asChild variant="outline" size="sm"><Link to="/cycles">Ver ciclo</Link></Button>
         </aside>}
+        {selectedSubject && <WebQuestionForm key={selectedSubject.id} subject={selectedSubject} />}
         {!contestStudy && course && <StudyMaterials key={course.code} code={course.code} name={course.name} />}
-      </div>
+      </div>}
     </div>
   );
 }
 
 function WebHistory() {
-  const { history } = useOutletContext<WebStudyState>();
+  const { history, questions } = useOutletContext<WebStudyState>();
   const contests = useContestArea();
   const sessions = history.filter((item) => item.area === (contests ? "concurso" : "programacao"));
   return (
-    <section aria-labelledby="web-history-heading" className="space-y-4">
-      <h1 id="web-history-heading" className="text-3xl font-bold tracking-tight">Histórico de sessões</h1>
+    <section aria-labelledby="web-history-heading" className="space-y-5">
+      <h1 id="web-history-heading" className="text-3xl font-bold tracking-tight">{contests ? "Histórico de Concursos" : "Histórico de sessões"}</h1>
+      {contests && <h2 className="text-xl font-semibold">Sessões de estudo</h2>}
       {sessions.length === 0
         ? <div className="space-y-3 rounded-lg border border-border bg-card p-5">
             <p className="text-sm text-muted-foreground">As sessões finalizadas aparecem aqui.</p>
@@ -183,6 +198,7 @@ function WebHistory() {
               <span className="font-mono text-sm tabular-nums">{formatDuration(item.durationSec)}</span>
             </li>)}
           </ul>}
+      {contests && <WebQuestionHistory entries={questions} />}
     </section>
   );
 }

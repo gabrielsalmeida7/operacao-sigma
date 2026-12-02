@@ -1,3 +1,5 @@
+import type { TqrPhase } from "./db/types";
+
 export interface WebStudyCourse {
   code: string;
   name: string;
@@ -22,6 +24,37 @@ export interface WebStudyState {
   active: WebStudySession | null;
   history: WebStudySession[];
   contests: WebContestState;
+  questions: WebQuestionEntry[];
+  tqr: WebTqrSession | null;
+}
+
+export interface WebQuestionTopic {
+  id: number;
+  name: string;
+  lessonCode: string;
+}
+
+export interface WebQuestionEntry {
+  id: number;
+  createdAt: string;
+  disciplineName: string | null;
+  topicName: string | null;
+  resolvedCount: number;
+  correctCount: number;
+  isSimulado: number;
+  isTqr: number;
+  segment: number | null;
+}
+
+export interface WebTqrSession {
+  sessionId: number;
+  phase: TqrPhase;
+  phaseStartedAt: string;
+  disciplineName: string;
+  topicId: number | null;
+  topicName: string | null;
+  lessonCode: string | null;
+  referenceUrl: string | null;
 }
 
 export interface WebContestSubject {
@@ -43,6 +76,7 @@ export interface WebContestEdital {
 }
 
 export interface WebCycleBlock {
+  id: number;
   blockNumber: number;
   blockType: string;
   disciplineId: number | null;
@@ -58,6 +92,8 @@ export interface WebContestCycle {
   currentBlockNumber: number;
   currentLap: number;
   sessionMinutes: number;
+  updatedAt: string;
+  lockedBlockIds: number[];
   blocks: WebCycleBlock[];
 }
 
