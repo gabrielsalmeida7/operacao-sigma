@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BookOpen, ChartColumn, FileText, GitBranch, History, LayoutDashboard, RefreshCw, Shield, Timer } from "lucide-react";
@@ -9,6 +8,9 @@ import { cn, formatDuration } from "@/lib/utils";
 import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as studyKey, type WebStudyState } from "@/lib/web-study";
 import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
 import { WebQuestionForm, WebQuestionHistory, WebTqr } from "@/routes/WebQuestions";
+import { WebPomodoro, useWebClock } from "@/routes/WebTimerControls";
+import { POMODORO_PHASE_SECONDS } from "@/lib/gamification/pomodoro";
+import { elapsedTimerMs } from "@/lib/web-timer";
 
 import { WebTopics } from "@/routes/WebTopics";
 import { WebStudyDashboard, WebWeeklyReport } from "@/routes/WebStudyReports";
@@ -78,7 +80,7 @@ function WebLayout() {
             </NavLink>
           ))}
         </nav>
-        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to={study.data.active.area === "concurso" ? "/study?area=concurso" + (study.data.tqr ? "&modo=tqr" : "") : "/study"}>Sessão em andamento</Link>}
+        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to={"/study?" + new URLSearchParams({ area: study.data.active.area, modo: study.data.active.mode }).toString()}>Sessão em andamento</Link>}
       </aside>
       <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-8">
         {study.isPending ? <p role="status" className="text-muted-foreground">Carregando estudos…</p>
@@ -117,13 +119,17 @@ function WebKnowledge() {
 
 function WebStudy() {
   const state = useOutletContext<WebStudyState>();
-  const { active, courses, contests, tqr } = state;
+  const { active, courses, contests } = state;
   const contestPage = useContestArea();
   const client = useQueryClient();
   const [search, setSearch] = useSearchParams();
-  const [clock, setClock] = useState(Date.now);
   const contestStudy = active ? active.area === "concurso" : contestPage;
-  const tqrMode = contestStudy && (Boolean(tqr) || (!active && search.get("modo") === "tqr"));
+  const requested = search.get("modo");
+  const selectedMode = requested === "pomodoro" || (requested === "tqr" && contestStudy) ? requested : "free";
+  const mode = active?.mode ?? selectedMode;
+  const tqrMode = mode === "tqr";
+  const paused = Boolean(active && active.pausedAt !== null);
+  const clock = useWebClock(state.timerNow, Boolean(active && !paused && (mode === "free" || (mode === "pomodoro" && active.pomodoroStartedAt))));
   const options = contestStudy
     ? contests.subjects.map((subject) => ({ code: contestCourseCode(subject.id), name: subject.name, status: "available", missing: [] }))
     : courses;
@@ -131,42 +137,34 @@ function WebStudy() {
   const course = options.find(({ code }) => code === (active?.courseCode ?? choice))
     ?? options.find((item) => item.status !== "locked");
   const selectedSubject = contestStudy ? contests.subjects.find((subject) => contestCourseCode(subject.id) === course?.code) : undefined;
-  const elapsed = active ? Math.max(0, Math.floor((clock - Date.parse(active.startedAt)) / 1000)) : 0;
-
-  useEffect(() => {
-    if (!active) return;
-    const interval = window.setInterval(() => setClock(Date.now()), 500);
-    return () => window.clearInterval(interval);
-  }, [active]);
+  const elapsed = active ? Math.floor(elapsedTimerMs(active.startedAt, active.pausedAt, active.pausedMs, clock) / 1000) : 0;
+  function modeParams(target: string, discipline = course?.code) {
+    return { ...(contestStudy ? { area: "concurso" } : {}), ...(target !== "free" ? { modo: target } : {}), ...(discipline ? { disciplina: discipline } : {}) };
+  }
 
   const session = useMutation({
-    mutationFn: async (action: { id: number } | { code: string }) => {
-      if ("id" in action) await request("/sessions/" + action.id + "/finish", {});
-      else await request("/sessions", { code: action.code });
-    },
+    mutationFn: ({ path, body }: { path: string; body: object }) => request(path, body),
     onSettled: () => client.invalidateQueries({ queryKey: studyKey }),
   });
 
   return (
     <div className="space-y-6">
       <h1 className="text-3xl font-bold tracking-tight">Estudo · {contestStudy ? "Concursos" : "Programação"}</h1>
-      {contestStudy && <nav aria-label="Modo de estudo" className="flex flex-wrap gap-2">
-        <Button asChild variant={tqrMode ? "outline" : "secondary"}>
-          <Link to={"/study?area=concurso" + (course ? "&disciplina=" + course.code : "")} aria-current={!tqrMode ? "page" : undefined}>Cronômetro livre</Link>
-        </Button>
-        <Button asChild variant={tqrMode ? "secondary" : "outline"}>
-          <Link to="/study?area=concurso&modo=tqr" aria-current={tqrMode ? "page" : undefined}>TQR do ciclo</Link>
-        </Button>
-      </nav>}
-      {active && contestStudy && Boolean(tqr) !== (search.get("modo") === "tqr") &&
+      <nav aria-label="Modo de estudo" className="flex flex-wrap gap-2">
+        {[{ id: "free", label: "Cronômetro livre" }, { id: "pomodoro", label: "Pomodoro" }, ...(contestStudy ? [{ id: "tqr", label: "TQR do ciclo" }] : [])]
+          .map(({ id, label }) => <Button key={id} asChild variant={mode === id ? "secondary" : "outline"}>
+            <Link to={"/study?" + new URLSearchParams(modeParams(id)).toString()} aria-current={mode === id ? "page" : undefined}>{label}</Link>
+          </Button>)}
+      </nav>
+      {active && mode !== selectedMode &&
         <p className="text-sm text-muted-foreground">Finalize a sessão em andamento para trocar de modo.</p>}
       {tqrMode ? <WebTqr state={state} /> : <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <section aria-labelledby="web-clock-heading" className="space-y-5 rounded-lg border border-border bg-card p-5 xl:col-start-1 xl:row-start-1">
-          <h2 id="web-clock-heading" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" aria-hidden /> Cronômetro</h2>
+          <h2 id="web-clock-heading" className="flex items-center gap-2 font-semibold"><BookOpen className="h-5 w-5 text-primary" aria-hidden /> {mode === "pomodoro" ? "Pomodoro" : "Cronômetro"}</h2>
           <div className="space-y-2">
             <label className="block text-sm font-medium" htmlFor="web-course">Disciplina</label>
             <select id="web-course" value={course?.code ?? ""} disabled={Boolean(active) || session.isPending} onChange={(event) => {
-              setSearch({ ...(contestStudy ? { area: "concurso" } : {}), disciplina: event.target.value }, { replace: true });
+              setSearch(modeParams(mode, event.target.value), { replace: true });
             }} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {options.map((item) => <option key={item.code} value={item.code} disabled={item.status === "locked"}>
                 {item.name}{item.status === "locked" ? " · Bloqueada" : ""}
@@ -174,16 +172,30 @@ function WebStudy() {
             </select>
           </div>
           {course?.status === "locked" && <p className="text-sm text-muted-foreground">Conclua {course.missing.join(", ")} para liberar esta disciplina.</p>}
-          <div className="text-center">
-            <p className="font-mono text-4xl tabular-nums text-primary">{formatDuration(elapsed)}</p>
-            <p className="mt-2 text-sm text-muted-foreground" role="status">{active ? "Sessão em andamento" : "Pronto para iniciar"}</p>
-          </div>
-          {session.error && <p role="alert" className="text-sm text-destructive">{session.error.message}</p>}
-          <div className="flex justify-center">
-            {active
-              ? <Button disabled={session.isPending} onClick={() => session.mutate({ id: active.id })}>Finalizar sessão</Button>
-              : <Button disabled={!course || course.status === "locked" || session.isPending} onClick={() => course && session.mutate({ code: course.code })}>Iniciar sessão</Button>}
-          </div>
+          {mode === "pomodoro" && active ? <WebPomodoro key={active.id} session={active} now={clock} /> : <>
+            <div className="text-center">
+              <p aria-label={mode === "pomodoro" ? "Tempo restante" : "Tempo estudado"}
+                className="font-mono text-4xl tabular-nums text-primary">
+                {mode === "pomodoro" ? formatDuration(POMODORO_PHASE_SECONDS.focus) : formatDuration(elapsed)}
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground" role="status">
+                {paused ? "Sessão pausada" : active ? "Sessão em andamento" : "Pronto para iniciar"}
+              </p>
+              {mode === "pomodoro" && <p className="mt-1 text-sm text-muted-foreground">25 min de foco · pausas de 5 min · pausa de 15 min a cada quatro focos</p>}
+            </div>
+            {session.error && <p role="alert" className="text-sm text-destructive">{session.error.message}</p>}
+            <div className="flex flex-wrap justify-center gap-2">
+              {active ? <>
+                <Button variant="outline" disabled={session.isPending} onClick={() => session.mutate({
+                  path: "/sessions/" + active.id + "/timer",
+                  body: { action: paused ? "resume" : "pause", revision: active.revision },
+                })}>{paused ? "Retomar" : "Pausar"}</Button>
+                <Button disabled={session.isPending} onClick={() => session.mutate({ path: "/sessions/" + active.id + "/finish", body: {} })}>Finalizar sessão</Button>
+              </> : <Button disabled={!course || course.status === "locked" || session.isPending} onClick={() => course && session.mutate({
+                path: "/sessions", body: { code: course.code, mode },
+              })}>{mode === "pomodoro" ? "Iniciar foco" : "Iniciar sessão"}</Button>}
+            </div>
+          </>}
         </section>
         {selectedSubject && <aside className="space-y-3 rounded-lg border border-border bg-card p-5 xl:col-start-2 xl:row-start-1">
           <h2 className="font-semibold">{selectedSubject.name}</h2>

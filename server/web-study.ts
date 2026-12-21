@@ -4,10 +4,11 @@ import type { InitializedDatabase } from "./database";
 import { addContestRoutes, loadContests } from "./web-contests";
 import { addQuestionRoutes, loadWebQuestions, loadWebTqr } from "./web-questions";
 import { addStudyReportRoutes } from "./web-reports";
+import { addTimerRoutes, finishWebClock } from "./web-timers";
 import { addTopicManagementRoutes } from "./web-topics";
 import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
 import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
-import type { WebStudySession } from "../src/lib/web-study";
+import type { WebActiveStudySession, WebStudySession } from "../src/lib/web-study";
 
 export function protectWebApp(app: Hono, username?: string, password?: string) {
   const auth = username && password ? basicAuth({ username, password, realm: "Operação Sigma" }) : null;
@@ -29,8 +30,12 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   const recognized = "(p.courseCode IS NOT NULL OR a.slug = 'concurso')";
 
   async function activeSession() {
-    const [active] = await db.select<WebStudySession[]>(
-      "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.webClock = 1 AND s.isActive = 1",
+    const [active] = await db.select<WebActiveStudySession[]>(
+      "SELECT " + sessionColumns + ", CASE WHEN m.sessionId IS NOT NULL THEN 'pomodoro' WHEN t.sessionId IS NOT NULL THEN 'tqr' ELSE 'free' END AS mode,"
+      + "s.webPausedAt AS pausedAt,s.webPausedMs AS pausedMs,s.webTimerRevision AS revision,"
+      + "m.phase AS pomodoroPhase,m.phaseStartedAt AS pomodoroStartedAt,m.completedFocuses FROM " + sessionTables
+      + " LEFT JOIN WebPomodoroSession m ON m.sessionId=s.id LEFT JOIN WebTqrSession t ON t.sessionId=s.id"
+      + " WHERE " + recognized + " AND s.webClock = 1 AND s.isActive = 1",
     );
     return active ?? null;
   }
@@ -58,7 +63,7 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
     const history = await db.select<WebStudySession[]>(
       "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.endedAt IS NOT NULL ORDER BY s.endedAt DESC, s.id DESC LIMIT 50",
     );
-    return context.json({ courses, active: await activeSession(), history, contests: await loadContests(db), questions: await loadWebQuestions(db), tqr: await loadWebTqr(db) });
+    return context.json({ courses, active: await activeSession(), history, contests: await loadContests(db), questions: await loadWebQuestions(db), tqr: await loadWebTqr(db), timerNow: Date.now() });
   });
 
   app.post("/courses/:code/complete", async (context) => {
@@ -86,6 +91,9 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
     if (!body || typeof body !== "object" || !("code" in body) || typeof body.code !== "string") {
       return context.json({ error: "Selecione uma disciplina." }, 400);
     }
+    const mode = "mode" in body ? body.mode : "free";
+    if (mode !== "free" && mode !== "pomodoro") return context.json({ error: "Modo de estudo inválido." }, 400);
+    const code = body.code;
     const contestId = /^concurso-([1-9][0-9]*)$/.exec(body.code)?.[1];
     let disciplineId: number | undefined;
     if (contestId) {
@@ -101,13 +109,18 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
     }
     if (!disciplineId) return context.json({ error: "Disciplina não encontrada." }, 404);
 
-    await db.execute(
-      "INSERT OR IGNORE INTO StudySession (startedAt, disciplineId, isActive, lifeAreaId, webClock) "
-        + "SELECT ?, id, 1, lifeAreaId, 1 FROM Discipline WHERE id = ?",
-      [new Date().toISOString(), disciplineId],
-    );
+    const now = new Date().toISOString();
+    db.atomic((database) => {
+      const inserted = database.prepare(
+        "INSERT OR IGNORE INTO StudySession (startedAt,disciplineId,isActive,lifeAreaId,webClock) "
+        + "SELECT ?,id,1,lifeAreaId,1 FROM Discipline WHERE id=?",
+      ).run(now, disciplineId);
+      if (mode === "pomodoro" && inserted.changes) {
+        database.prepare("INSERT INTO WebPomodoroSession (sessionId,phase,phaseStartedAt) VALUES (?,'focus',?)").run(inserted.lastInsertRowid, now);
+      }
+    });
     const active = await activeSession();
-    if (!active || active.courseCode !== body.code || (await loadWebTqr(db))?.sessionId === active.id) {
+    if (!active || active.courseCode !== code || active.mode !== mode) {
       return context.json({ error: "Já há uma sessão em andamento." }, 409);
     }
     return context.json(active);
@@ -116,14 +129,15 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   app.post("/sessions/:id/finish", async (context) => {
     const id = Number(context.req.param("id"));
     if (!Number.isSafeInteger(id) || id <= 0) return context.json({ error: "Sessão inválida." }, 400);
-    const [tqr] = await db.select<{ sessionId: number }[]>("SELECT sessionId FROM WebTqrSession WHERE sessionId=?", [id]);
-    if (tqr) return context.json({ error: "Finalize o TQR na etapa de questões." }, 409);
-    const now = new Date();
-    await db.execute(
-      "UPDATE StudySession SET endedAt = ?, isActive = 0, durationSec = MAX(0, unixepoch(?) - unixepoch(startedAt)) "
-        + "WHERE id = ? AND webClock = 1 AND isActive = 1",
-      [now.toISOString(), now.toISOString(), id],
-    );
+    const updated = db.atomic((database) => {
+      const special = database.prepare(
+        "SELECT 1 FROM WebTqrSession WHERE sessionId=? UNION ALL SELECT 1 FROM WebPomodoroSession WHERE sessionId=?",
+      ).get(id, id);
+      if (special) return false;
+      finishWebClock(database, id, new Date());
+      return true;
+    });
+    if (!updated) return context.json({ error: "Encerre a sessão pelo controle do modo em uso." }, 409);
     const [record] = await db.select<WebStudySession[]>(
       "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.webClock = 1 AND s.id = ?", [id],
     );
@@ -134,5 +148,6 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   addQuestionRoutes(app, db);
   addStudyReportRoutes(app, db);
   addTopicManagementRoutes(app, db);
+  addTimerRoutes(app, db);
   return app;
 }

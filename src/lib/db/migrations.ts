@@ -323,6 +323,15 @@ export const MIGRATIONS: string[] = [
     defense REAL
   )`,
   `ALTER TABLE StudySession ADD COLUMN webClock INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE StudySession ADD COLUMN webPausedAt INTEGER`,
+  `ALTER TABLE StudySession ADD COLUMN webPausedMs INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE StudySession ADD COLUMN webTimerRevision INTEGER NOT NULL DEFAULT 0`,
+  `CREATE TABLE IF NOT EXISTS WebPomodoroSession (
+    sessionId INTEGER PRIMARY KEY,
+    phase TEXT NOT NULL,
+    phaseStartedAt TEXT,
+    completedFocuses INTEGER NOT NULL DEFAULT 0
+  )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS one_active_web_session ON StudySession (webClock) WHERE webClock = 1 AND isActive = 1`,
   `ALTER TABLE QuestionLog ADD COLUMN webEntryId TEXT`,
   `CREATE UNIQUE INDEX IF NOT EXISTS unique_web_question_entry ON QuestionLog (webEntryId) WHERE webEntryId IS NOT NULL`,
@@ -338,4 +347,5 @@ export const MIGRATIONS: string[] = [
     phase TEXT NOT NULL,
     phaseStartedAt TEXT NOT NULL
   )`,
+  `ALTER TABLE WebTqrSession ADD COLUMN phasePauseBaseMs INTEGER NOT NULL DEFAULT 0`,
 ];

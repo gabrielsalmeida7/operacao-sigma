@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDuration } from "@/lib/utils";
+import { elapsedTimerMs } from "@/lib/web-timer";
+import { useWebClock } from "@/routes/WebTimerControls";
 import { SEGMENT_LABELS, TQR_ACCURACY_GATE } from "@/lib/study-cycles/constants";
 import { TQR_PHASE_LABELS, TQR_PHASE_SECONDS, nextTqrPhase } from "@/lib/study-cycles/tqrSession";
 import { requestWebStudy, WEB_STUDY_QUERY, type WebContestSubject, type WebQuestionEntry, type WebQuestionTopic, type WebStudyState } from "@/lib/web-study";
@@ -119,26 +121,23 @@ function materialLink(value: string | null) {
 export function WebTqr({ state }: { state: WebStudyState }) {
   const { active, contests: { cycle }, tqr } = state;
   const client = useQueryClient();
-  const [clock, setClock] = useState(Date.now);
+  const paused = Boolean(active && active.pausedAt !== null);
+  const clock = useWebClock(state.timerNow, Boolean(tqr && !paused));
   const [summary, setSummary] = useState<{ percent: number; passed: boolean; discipline: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const block = cycle?.blocks.find((item) => item.blockNumber === cycle.currentBlockNumber);
   const subject = state.contests.subjects.find((item) => item.id === block?.disciplineId);
   const phase = tqr?.phase;
   const next = phase ? nextTqrPhase(phase) : null;
-  const remaining = tqr ? Math.max(0, TQR_PHASE_SECONDS[tqr.phase] - Math.floor(Math.max(0, clock - Date.parse(tqr.phaseStartedAt)) / 1000)) : 0;
+  const remaining = tqr && active ? Math.max(0, TQR_PHASE_SECONDS[tqr.phase] - Math.floor(
+    elapsedTimerMs(tqr.phaseStartedAt, active.pausedAt, active.pausedMs - tqr.phasePauseBaseMs, clock) / 1000,
+  )) : 0;
   const url = materialLink(tqr?.referenceUrl ?? null);
   const action = useMutation({
     mutationFn: ({ path, body }: { path: string; body: object }) =>
-      requestWebStudy<{ percent: number; passed: boolean } | { sessionId: number } | { cancelled: boolean } | { phase: string }>(path, body),
+      requestWebStudy<{ percent: number; passed: boolean } | { sessionId: number } | { cancelled: boolean } | { phase: string } | { updated: boolean }>(path, body),
     onSettled: () => client.invalidateQueries({ queryKey: WEB_STUDY_QUERY }),
   });
-
-  useEffect(() => {
-    if (!tqr) return;
-    const tick = window.setInterval(() => setClock(Date.now()), 500);
-    return () => window.clearInterval(tick);
-  }, [tqr]);
 
   return (
     <section className={panel} aria-labelledby="web-tqr-heading">
@@ -153,8 +152,13 @@ export function WebTqr({ state }: { state: WebStudyState }) {
         <div className="space-y-1 rounded-md bg-background p-4">
           <h3 className="font-medium">{TQR_PHASE_LABELS[tqr.phase]}</h3>
           <p className="font-mono text-3xl tabular-nums text-primary" aria-label="Tempo restante">{formatDuration(remaining)}</p>
+          {paused && <p role="status" className="text-sm text-muted-foreground">Fase pausada</p>}
           {remaining === 0 && <p className="text-sm text-muted-foreground">Tempo previsto encerrado.</p>}
         </div>
+        {active && <Button type="button" variant="outline" disabled={action.isPending} onClick={() => action.mutate({
+          path: "/sessions/" + active.id + "/timer",
+          body: { action: paused ? "resume" : "pause", revision: active.revision },
+        })}>{paused ? "Retomar" : "Pausar"}</Button>}
         {phase === "questions" ? (
           <form className="space-y-3" onSubmit={(event) => {
             event.preventDefault();
@@ -165,7 +169,7 @@ export function WebTqr({ state }: { state: WebStudyState }) {
             <QuestionCounts prefix="web-tqr" />
             <Button type="submit" disabled={action.isPending}>{action.isPending ? "Salvando…" : "Salvar resultado e concluir bloco"}</Button>
           </form>
-        ) : next && next !== "done" && <Button disabled={action.isPending} onClick={() => action.mutate({
+        ) : next && next !== "done" && <Button disabled={action.isPending || paused} onClick={() => action.mutate({
           path: "/tqr/" + tqr.sessionId + "/phase", body: { phase },
         })}>Avançar para {TQR_PHASE_LABELS[next].toLocaleLowerCase("pt-BR")}</Button>}
         {confirmCancel ? <div className="space-y-2">

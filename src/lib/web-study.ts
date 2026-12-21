@@ -1,3 +1,4 @@
+import type { PomodoroPhase } from "./gamification/pomodoro";
 import type { CycleState, TopicStudyStatus, TqrPhase } from "./db/types";
 
 export type WebStudyArea = "concurso" | "programacao";
@@ -50,9 +51,20 @@ export interface WebStudySession {
   durationSec: number;
 }
 
+export interface WebActiveStudySession extends WebStudySession {
+  mode: "free" | "pomodoro" | "tqr";
+  pausedAt: number | null;
+  pausedMs: number;
+  revision: number;
+  pomodoroPhase: PomodoroPhase | null;
+  pomodoroStartedAt: string | null;
+  completedFocuses: number | null;
+}
+
 export interface WebStudyState {
   courses: WebStudyCourse[];
-  active: WebStudySession | null;
+  active: WebActiveStudySession | null;
+  timerNow: number;
   history: WebStudySession[];
   contests: WebContestState;
   questions: WebQuestionEntry[];
@@ -92,6 +104,7 @@ export interface WebTqrSession {
   sessionId: number;
   phase: TqrPhase;
   phaseStartedAt: string;
+  phasePauseBaseMs: number;
   disciplineName: string;
   topicId: number | null;
   topicName: string | null;

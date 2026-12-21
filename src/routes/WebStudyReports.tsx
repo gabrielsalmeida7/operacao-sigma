@@ -71,7 +71,7 @@ function PeriodTotals({ title, stats, questions }: { title: string; stats: WebSt
 }
 
 export function WebStudyDashboard({ area }: { area: WebStudyArea }) {
-  const { active, contests, courses, tqr } = useOutletContext<WebStudyState>();
+  const { active, contests, courses } = useOutletContext<WebStudyState>();
   const query = useStudyReport(area);
   const contest = area === "concurso";
   const suffix = contest ? "?area=concurso" : "";
@@ -80,7 +80,7 @@ export function WebStudyDashboard({ area }: { area: WebStudyArea }) {
   const studyLink = contest
     ? "/study?area=concurso" + (current?.disciplineId ? "&disciplina=" + contestCourseCode(current.disciplineId) : "")
     : "/study" + (nextCourse ? "?disciplina=" + nextCourse.code : "");
-  const sessionLink = "/study" + suffix + (tqr && contest ? "&modo=tqr" : "");
+  const sessionLink = active ? "/study?" + new URLSearchParams({ area: active.area, modo: active.mode }).toString() : studyLink;
   const hasActive = active?.area === area;
   const suggestion = contest ? current?.disciplineName : nextCourse?.name;
   return <div className="space-y-5">

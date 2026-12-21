@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import type { Hono } from "hono";
 import type { InitializedDatabase } from "./database";
 import { advanceCycle, readCycle } from "./web-contests";
+import { finishWebClock } from "./web-timers";
 import { advanceWeightedDiscipline } from "./web-cycle-planning";
 import { todayKey } from "../src/lib/dates";
 import { evaluateAccuracyGate, initialTqrPhase, nextTqrPhase } from "../src/lib/study-cycles/tqrSession";
@@ -11,11 +12,11 @@ import type { WebQuestionEntry, WebQuestionTopic, WebTqrSession } from "../src/l
 type Store = InitializedDatabase["client"];
 type Subject = { id: number; lifeAreaId: number; studyPhase?: "PDF" | "QUESTIONS" };
 type Counts = { resolved: number; correct: number };
-type ActiveTqr = WebTqrSession & { cycleId: number; lap: number; blockId: number; disciplineId: number; lifeAreaId: number };
+type ActiveTqr = WebTqrSession & { pausedAt: number | null; pausedMs: number; cycleId: number; lap: number; blockId: number; disciplineId: number; lifeAreaId: number };
 
 const subjectSql = "SELECT d.id, d.lifeAreaId, d.studyPhase FROM Discipline d JOIN LifeArea a ON a.id=d.lifeAreaId WHERE a.slug='concurso' AND d.id=?";
 const topicSql = "SELECT id, name, lessonCode, referenceUrl, topicStatus FROM DisciplineTopic WHERE disciplineId=? AND webArchived=0 ORDER BY sortOrder, lessonCode, id";
-const activeTqrSql = "SELECT t.sessionId, t.cycleId, t.blockId, t.lap, t.phase, t.phaseStartedAt, t.topicId, "
+const activeTqrSql = "SELECT t.sessionId, t.cycleId, t.blockId, t.lap, t.phase, t.phaseStartedAt, t.phasePauseBaseMs, s.webPausedAt AS pausedAt, s.webPausedMs AS pausedMs, t.topicId, "
   + "s.disciplineId, s.lifeAreaId, d.name AS disciplineName, p.name AS topicName, p.lessonCode, p.referenceUrl "
   + "FROM WebTqrSession t JOIN StudySession s ON s.id=t.sessionId JOIN Discipline d ON d.id=s.disciplineId "
   + "LEFT JOIN DisciplineTopic p ON p.id=t.topicId WHERE s.isActive=1 AND s.webClock=1";
@@ -157,10 +158,11 @@ export function addQuestionRoutes(app: Hono, db: Store) {
     const body = await context.req.json<{ phase?: TqrPhase }>().catch(() => null);
     const phase = db.atomic((database) => {
       const active = database.prepare(activeTqrSql).get() as ActiveTqr | undefined;
-      if (!active || active.sessionId !== id || active.phase !== body?.phase) return null;
+      if (!active || active.sessionId !== id || active.phase !== body?.phase || active.pausedAt !== null) return null;
       const next = nextTqrPhase(active.phase);
       if (next === "done") return null;
-      database.prepare("UPDATE WebTqrSession SET phase=?, phaseStartedAt=? WHERE sessionId=?").run(next, new Date().toISOString(), id);
+      database.prepare("UPDATE WebTqrSession SET phase=?,phaseStartedAt=?,phasePauseBaseMs=? WHERE sessionId=?").run(next, new Date().toISOString(), active.pausedMs, id);
+      database.prepare("UPDATE StudySession SET webTimerRevision=webTimerRevision+1 WHERE id=?").run(id);
       return next;
     });
     return phase ? context.json({ phase }) : context.json({ error: "A fase da sessão mudou. Confira a sessão atual." }, 409);
@@ -212,8 +214,7 @@ export function addQuestionRoutes(app: Hono, db: Store) {
         if (cycle.webWeighted) advanceWeightedDiscipline(database, cycle, active.disciplineId);
       }
       if (!advanceCycle(database, cycle, now)) throw new Error("Não foi possível concluir o bloco TQR.");
-      database.prepare("UPDATE StudySession SET endedAt=?, isActive=0, durationSec=MAX(0,unixepoch(?)-unixepoch(startedAt)) WHERE id=?")
-        .run(now, now, id);
+      finishWebClock(database, id, new Date(now));
       return gate;
     });
     return finished ? context.json(finished) : context.json({ error: "O bloco, o tópico ou a fase da sessão mudou. Confira o ciclo atual." }, 409);
