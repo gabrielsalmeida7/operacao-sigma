@@ -34,7 +34,7 @@ function QuestionCounts({ prefix }: { prefix: string }) {
 
 export function WebQuestionForm({ subject }: { subject: WebContestSubject }) {
   const client = useQueryClient();
-  const topics = useQuery({ queryKey: ["web-question-topics", subject.id],
+  const topics = useQuery({ queryKey: [...WEB_STUDY_QUERY, "question-topics", subject.id],
     queryFn: () => requestWebStudy<WebQuestionTopic[]>("/questions/topics/" + subject.id),
   });
   const [topic, setTopic] = useState("");

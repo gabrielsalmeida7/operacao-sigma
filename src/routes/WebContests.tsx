@@ -6,10 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { formatDateBR } from "@/lib/dates";
-import { BLOCK_TYPE_LABELS } from "@/lib/study-cycles/constants";
+import { BLOCK_TYPE_LABELS, CYCLE_STATE_LABELS } from "@/lib/study-cycles/constants";
 import { ESTRATEGIA_ATRF_COURSES } from "@/lib/study-cycles/estrategiaCatalog";
 import type { CycleBlockType } from "@/lib/db/types";
-import { contestCourseCode, requestWebStudy, WEB_STUDY_QUERY, type WebContestCycle, type WebContestEdital, type WebCycleBlock, type WebStudyState } from "@/lib/web-study";
+import { contestCourseCode, requestWebStudy, WEB_STUDY_QUERY, type WebContestCycle, type WebContestEdital, type WebContestSubject, type WebCycleBlock, type WebStudyState } from "@/lib/web-study";
 
 const panel = "space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5";
 const selectClass = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -167,8 +167,56 @@ function CycleOrderEditor({ cycle, onClose }: { cycle: WebContestCycle; onClose:
   );
 }
 
+function WeightedCycle({ cycle, subjects, edital, busy }: {
+  cycle: WebContestCycle; subjects: WebContestSubject[]; edital?: WebContestEdital; busy: boolean;
+}) {
+  const action = useContestAction();
+  const [notice, setNotice] = useState("");
+  const eligible = subjects.filter(({ id }) => !edital || edital.subjectIds.includes(id));
+  const available = eligible.filter((item) => item.isInCycle && item.cycleState !== "LOCKED");
+  return <details className={panel}>
+    <summary className="cursor-pointer font-semibold">Distribuição por pesos{cycle.webWeighted ? " · Ativa" : ""}</summary>
+    {cycle.webRebuildPending ? <p className="text-sm text-primary">Nova distribuição programada para a próxima volta.</p>
+      : <p className="text-sm text-muted-foreground">O peso define a frequência das matérias ativas. Matérias em manutenção recebem um bloco. Se a volta estiver em andamento, a mudança entra na próxima.</p>}
+    {available.length === 0 ? <p className="text-sm text-muted-foreground">Inclua no edital uma matéria ativa ou em manutenção.</p>
+      : <form className="space-y-4" key={cycle.updatedAt} onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const weights = Object.fromEntries(available.filter((item) => item.cycleState === "ACTIVE")
+          .map(({ id }) => [id, Number(values.get("weight-" + id))]));
+        setNotice("");
+        action.mutate({
+          path: "/cycles/" + cycle.id + "/weighted",
+          body: { revision: cycle.updatedAt, weeklySessions: Number(values.get("sessions")), weights },
+        }, { onSuccess: () => setNotice("Distribuição salva.") });
+      }}>
+        <div className="max-w-44 space-y-1.5">
+          <Label htmlFor="weighted-sessions">Blocos por volta</Label>
+          <Input id="weighted-sessions" name="sessions" type="number" min={available.length} max={100} required
+            defaultValue={Math.max(cycle.weeklySessions, available.length)} />
+        </div>
+        <ul className="divide-y divide-border">
+          {eligible.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="min-w-0 break-words text-sm">
+              <span className="font-medium">{item.name}</span>
+              <p className="text-muted-foreground">{CYCLE_STATE_LABELS[item.cycleState]}{!item.isInCycle && item.cycleState !== "LOCKED" ? " · Fora da fila" : ""}</p>
+            </div>
+            {item.cycleState === "ACTIVE" && Boolean(item.isInCycle) && <div className="flex items-center gap-2">
+              <Label htmlFor={"weight-" + item.id} aria-label={"Peso de " + item.name}>Peso</Label>
+              <Input id={"weight-" + item.id} name={"weight-" + item.id} type="number" min={1} max={100} required className="w-20"
+                defaultValue={Math.max(1, item.weightPercent)} />
+            </div>}
+          </li>)}
+        </ul>
+        {action.error && <p role="alert" className="text-sm text-destructive">{action.error.message}</p>}
+        {notice && <p role="status" className="text-sm text-primary">{notice}</p>}
+        <Button type="submit" disabled={busy || action.isPending}>Aplicar distribuição</Button>
+      </form>}
+  </details>;
+}
+
 export function WebCycles() {
-  const { contests: { editals, cycle }, tqr } = useOutletContext<WebStudyState>();
+  const { contests: { editals, cycle, subjects }, tqr, active } = useOutletContext<WebStudyState>();
   const [search] = useSearchParams();
   const [adjusting, setAdjusting] = useState(false);
   const eligible = editals.filter((edital) => edital.subjectIds.length > 0);
@@ -197,19 +245,28 @@ export function WebCycles() {
             {current && <div className="flex flex-wrap gap-2">
               {current.disciplineId !== null && <Button asChild><Link to={"/study?area=concurso&disciplina=" + contestCourseCode(current.disciplineId)}>Estudar matéria</Link></Button>}
               {current.disciplineId !== null && <Button asChild variant="outline"><Link to="/study?area=concurso&modo=tqr">{tqr ? "Retomar TQR" : "Iniciar TQR"}</Link></Button>}
+              {current.disciplineId !== null && <Button asChild variant="outline"><Link to={"/topics?disciplina=" + current.disciplineId}>Gerenciar tópicos</Link></Button>}
               <Button variant="outline" disabled={action.isPending || adjusting || Boolean(tqr)} onClick={() => action.mutate({
                 path: "/cycles/" + cycle.id + "/complete", body: { block: cycle.currentBlockNumber, lap: cycle.currentLap, revision: cycle.updatedAt },
               })}>Concluir bloco</Button>
             </div>}
           </section>
           {adjusting ? <CycleOrderEditor key={cycle.id} cycle={cycle} onClose={() => setAdjusting(false)} /> : cycle.blocks.length > 0 && <>
-            <div className="flex justify-end"><Button variant="outline" disabled={action.isPending} onClick={() => setAdjusting(true)}>Ajustar fila</Button></div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {Boolean(cycle.canUndo) && <Button variant="outline" disabled={action.isPending || active?.area === "concurso"} onClick={() => {
+                if (window.confirm("Reabrir o último bloco concluído? As sessões e as questões registradas serão preservadas.")) {
+                  action.mutate({ path: "/cycles/" + cycle.id + "/undo", body: { revision: cycle.updatedAt } });
+                }
+              }}>Desfazer último bloco</Button>}
+              <Button variant="outline" disabled={action.isPending} onClick={() => setAdjusting(true)}>Ajustar fila</Button>
+            </div>
             <ol aria-label="Ordem do ciclo" className="divide-y divide-border rounded-lg border border-border bg-card">
               {cycle.blocks.map((block) => <li key={block.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                 <span><span className="mr-2 tabular-nums text-muted-foreground">{block.blockNumber}.</span>{blockTitle(block)}</span>
-                {block.blockNumber === cycle.currentBlockNumber && <Badge>Próximo</Badge>}
+                {block.blockNumber === cycle.currentBlockNumber ? <Badge>Próximo</Badge> : cycle.completedBlockNumbers.includes(block.blockNumber) && <Badge variant="outline">Concluído</Badge>}
               </li>)}
             </ol>
+            <WeightedCycle key={cycle.id} cycle={cycle} subjects={subjects} edital={editals.find((item) => item.id === cycle.editalId)} busy={action.isPending} />
           </>}
         </>
       ) : eligible.length > 0 ? (

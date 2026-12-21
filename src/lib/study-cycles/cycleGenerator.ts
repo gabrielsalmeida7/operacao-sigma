@@ -17,6 +17,7 @@ interface GenerateOptions {
   weeklySessions?: number;
   sessionMinutes?: number;
   preserveManual?: StudyCycleBlock[];
+  useAtrfTemplate?: boolean;
 }
 
 function oppositeGroup(group: CognitiveGroup): CognitiveGroup[] {
@@ -164,7 +165,7 @@ export function generateCycleBlocks(options: GenerateOptions): GeneratedBlock[] 
   const bySlug = new Map(inCycle.map((d) => [d.slug, d]));
   let ordered: { discipline: Discipline | null; thematicFocus: string | null; studyHint: string | null }[] = [];
 
-  if (canUseAtrf12hTemplate(options.disciplines, weeklySessions)) {
+  if (options.useAtrfTemplate !== false && canUseAtrf12hTemplate(options.disciplines, weeklySessions)) {
     ordered = ATRF_12H_TEMPLATE.map((slot) => ({
       discipline: bySlug.get(slot.slug) ?? null,
       thematicFocus: slot.thematicFocus,

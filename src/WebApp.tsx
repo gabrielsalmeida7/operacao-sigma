@@ -10,6 +10,7 @@ import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as study
 import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
 import { WebQuestionForm, WebQuestionHistory, WebTqr } from "@/routes/WebQuestions";
 
+import { WebTopics } from "@/routes/WebTopics";
 import { WebStudyDashboard, WebWeeklyReport } from "@/routes/WebStudyReports";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -31,6 +32,7 @@ const contestPages = [
   ...reportingPages,
   { path: "/editals", label: "Editais", icon: FileText },
   { path: "/cycles", label: "Ciclos", icon: RefreshCw },
+  { path: "/topics", label: "Tópicos", icon: GitBranch },
   { path: "/cycle-guide", label: "Guia do Ciclo", icon: BookOpen },
   { path: "/study", label: "Estudo", icon: Timer },
   { path: "/history", label: "Histórico", icon: History },
@@ -38,7 +40,7 @@ const contestPages = [
 
 function useContestArea() {
   const { pathname, search } = useLocation();
-  return ["/editals", "/cycles", "/cycle-guide"].includes(pathname)
+  return ["/editals", "/cycles", "/cycle-guide", "/topics"].includes(pathname)
     || (areaPaths.includes(pathname) && new URLSearchParams(search).get("area") === "concurso");
 }
 
@@ -238,6 +240,7 @@ export default function WebApp() {
             <Route path="/weekly" element={<WebReportsPage weekly />} />
             <Route path="/knowledge" element={<WebKnowledge />} />
             <Route path="/editals" element={<WebEditals />} />
+            <Route path="/topics" element={<WebTopics />} />
             <Route path="/cycles" element={<WebCycles />} />
             <Route path="/cycle-guide" element={<WebCycleGuide />} />
             <Route path="/study" element={<WebStudy />} />

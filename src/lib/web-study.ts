@@ -1,4 +1,4 @@
-import type { TqrPhase } from "./db/types";
+import type { CycleState, TopicStudyStatus, TqrPhase } from "./db/types";
 
 export type WebStudyArea = "concurso" | "programacao";
 
@@ -65,6 +65,17 @@ export interface WebQuestionTopic {
   lessonCode: string;
 }
 
+export interface WebManagedTopic extends WebQuestionTopic {
+  referenceUrl: string | null;
+  sortOrder: number;
+  totalQuestionsAvailable: number;
+  totalResolved: number;
+  totalCorrect: number;
+  topicStatus: TopicStudyStatus;
+  lastAccuracyPercent: number | null;
+  webArchived: number;
+}
+
 export interface WebQuestionEntry {
   id: number;
   createdAt: string;
@@ -92,6 +103,11 @@ export interface WebContestSubject {
   id: number;
   name: string;
   blockMinutes: number;
+  pdfsTotal: number;
+  pdfsCurrent: number;
+  isInCycle: number;
+  cycleState: CycleState;
+  weightPercent: number;
   bookmarkLessonCode: string | null;
   bookmarkPdfName: string | null;
   bookmarkNote: string | null;
@@ -125,6 +141,11 @@ export interface WebContestCycle {
   sessionMinutes: number;
   updatedAt: string;
   lockedBlockIds: number[];
+  completedBlockNumbers: number[];
+  weeklySessions: number;
+  webWeighted: number;
+  webRebuildPending: number;
+  canUndo: number;
   blocks: WebCycleBlock[];
 }
 

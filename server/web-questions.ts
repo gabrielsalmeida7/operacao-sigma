@@ -2,18 +2,19 @@ import type Database from "better-sqlite3";
 import type { Hono } from "hono";
 import type { InitializedDatabase } from "./database";
 import { advanceCycle, readCycle } from "./web-contests";
+import { advanceWeightedDiscipline } from "./web-cycle-planning";
 import { todayKey } from "../src/lib/dates";
 import { evaluateAccuracyGate, initialTqrPhase, nextTqrPhase } from "../src/lib/study-cycles/tqrSession";
 import type { TqrPhase, TopicStudyStatus } from "../src/lib/db/types";
 import type { WebQuestionEntry, WebQuestionTopic, WebTqrSession } from "../src/lib/web-study";
 
 type Store = InitializedDatabase["client"];
-type Subject = { id: number; lifeAreaId: number };
+type Subject = { id: number; lifeAreaId: number; studyPhase?: "PDF" | "QUESTIONS" };
 type Counts = { resolved: number; correct: number };
 type ActiveTqr = WebTqrSession & { cycleId: number; lap: number; blockId: number; disciplineId: number; lifeAreaId: number };
 
-const subjectSql = "SELECT d.id, d.lifeAreaId FROM Discipline d JOIN LifeArea a ON a.id=d.lifeAreaId WHERE a.slug='concurso' AND d.id=?";
-const topicSql = "SELECT id, name, lessonCode, referenceUrl, topicStatus FROM DisciplineTopic WHERE disciplineId=? ORDER BY sortOrder, lessonCode, id";
+const subjectSql = "SELECT d.id, d.lifeAreaId, d.studyPhase FROM Discipline d JOIN LifeArea a ON a.id=d.lifeAreaId WHERE a.slug='concurso' AND d.id=?";
+const topicSql = "SELECT id, name, lessonCode, referenceUrl, topicStatus FROM DisciplineTopic WHERE disciplineId=? AND webArchived=0 ORDER BY sortOrder, lessonCode, id";
 const activeTqrSql = "SELECT t.sessionId, t.cycleId, t.blockId, t.lap, t.phase, t.phaseStartedAt, t.topicId, "
   + "s.disciplineId, s.lifeAreaId, d.name AS disciplineName, p.name AS topicName, p.lessonCode, p.referenceUrl "
   + "FROM WebTqrSession t JOIN StudySession s ON s.id=t.sessionId JOIN Discipline d ON d.id=s.disciplineId "
@@ -109,7 +110,7 @@ export function addQuestionRoutes(app: Hono, db: Store) {
         return { id: previous.id };
       }
       const subject = database.prepare(subjectSql).get(disciplineId) as Subject | undefined;
-      if (!subject || (topicId !== null && !database.prepare("SELECT 1 FROM DisciplineTopic WHERE id=? AND disciplineId=?").get(topicId, disciplineId))) {
+      if (!subject || (topicId !== null && !database.prepare("SELECT 1 FROM DisciplineTopic WHERE id=? AND disciplineId=? AND webArchived=0").get(topicId, disciplineId))) {
         return { missing: true };
       }
       const id = recordQuestions(database, { ...result, subject, topicId, segment, mock, entryId }, new Date().toISOString());
@@ -139,7 +140,8 @@ export function addQuestionRoutes(app: Hono, db: Store) {
         .get(subject.id) as { resolvedCount: number; correctCount: number } | undefined : undefined;
       const reviewErrors = topic?.topicStatus === "MANDATORY_REVIEW"
         || (lastGeneral !== undefined && !evaluateAccuracyGate(lastGeneral.resolvedCount, lastGeneral.correctCount).passed);
-      const phase = initialTqrPhase(reviewErrors, topics.some((item) => item.topicStatus === "COMPLETED"));
+      const phase = subject.studyPhase === "QUESTIONS" && !reviewErrors ? "questions"
+        : initialTqrPhase(reviewErrors, topics.some((item) => item.topicStatus === "COMPLETED"));
       const now = new Date().toISOString();
       const session = database.prepare("INSERT INTO StudySession (startedAt,disciplineId,isActive,lifeAreaId,webClock) VALUES (?,?,1,?,1)")
         .run(now, subject.id, subject.lifeAreaId);
@@ -202,6 +204,12 @@ export function addQuestionRoutes(app: Hono, db: Store) {
         database.prepare("UPDATE Discipline SET pdfsCurrent=pdfsCurrent+1, "
           + "theoryComplete=CASE WHEN pdfsCurrent+1>=pdfsTotal THEN 1 ELSE theoryComplete END "
           + "WHERE id=? AND studyPhase='PDF' AND pdfsTotal>pdfsCurrent").run(active.disciplineId);
+        if (active.topicId !== null) {
+          database.prepare("UPDATE Discipline SET theoryComplete=1 WHERE id=? AND studyPhase='PDF' AND pdfsTotal=0 "
+            + "AND NOT EXISTS (SELECT 1 FROM DisciplineTopic WHERE disciplineId=? AND webArchived=0 AND topicStatus<>'COMPLETED')")
+            .run(active.disciplineId, active.disciplineId);
+        }
+        if (cycle.webWeighted) advanceWeightedDiscipline(database, cycle, active.disciplineId);
       }
       if (!advanceCycle(database, cycle, now)) throw new Error("Não foi possível concluir o bloco TQR.");
       database.prepare("UPDATE StudySession SET endedAt=?, isActive=0, durationSec=MAX(0,unixepoch(?)-unixepoch(startedAt)) WHERE id=?")

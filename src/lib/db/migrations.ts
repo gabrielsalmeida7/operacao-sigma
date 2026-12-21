@@ -326,6 +326,9 @@ export const MIGRATIONS: string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS one_active_web_session ON StudySession (webClock) WHERE webClock = 1 AND isActive = 1`,
   `ALTER TABLE QuestionLog ADD COLUMN webEntryId TEXT`,
   `CREATE UNIQUE INDEX IF NOT EXISTS unique_web_question_entry ON QuestionLog (webEntryId) WHERE webEntryId IS NOT NULL`,
+  `ALTER TABLE DisciplineTopic ADD COLUMN webArchived INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE StudyCycle ADD COLUMN webWeighted INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE StudyCycle ADD COLUMN webRebuildPending INTEGER NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS WebTqrSession (
     sessionId INTEGER PRIMARY KEY,
     cycleId INTEGER NOT NULL,
