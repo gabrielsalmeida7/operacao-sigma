@@ -3,6 +3,7 @@ import { basicAuth } from "hono/basic-auth";
 import type { InitializedDatabase } from "./database";
 import { addContestRoutes, loadContests } from "./web-contests";
 import { addQuestionRoutes, loadWebQuestions, loadWebTqr } from "./web-questions";
+import { addStudyReportRoutes } from "./web-reports";
 import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
 import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
 import type { WebStudySession } from "../src/lib/web-study";
@@ -130,5 +131,6 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   });
   addContestRoutes(app, db);
   addQuestionRoutes(app, db);
+  addStudyReportRoutes(app, db);
   return app;
 }

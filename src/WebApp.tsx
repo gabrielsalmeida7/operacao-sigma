@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BookOpen, FileText, GitBranch, History, RefreshCw, Shield, Timer } from "lucide-react";
+import { BookOpen, ChartColumn, FileText, GitBranch, History, LayoutDashboard, RefreshCw, Shield, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StudyMaterials } from "@/components/study/StudyMaterials";
 import { ProgrammingCurriculumView } from "@/components/knowledge/ProgrammingCurriculum";
@@ -10,8 +10,17 @@ import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as study
 import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
 import { WebQuestionForm, WebQuestionHistory, WebTqr } from "@/routes/WebQuestions";
 
+import { WebStudyDashboard, WebWeeklyReport } from "@/routes/WebStudyReports";
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const reportingPages = [
+  { path: "/dashboard", label: "Painel de estudos", icon: LayoutDashboard },
+  { path: "/weekly", label: "Relatório semanal", icon: ChartColumn },
+];
+const areaPaths = ["/dashboard", "/weekly", "/study", "/history"];
+
 const pages = [
+  ...reportingPages,
   { path: "/knowledge", label: "Conhecimento", icon: GitBranch },
   { path: "/study", label: "Estudo", icon: Timer },
   { path: "/history", label: "Histórico", icon: History },
@@ -19,6 +28,7 @@ const pages = [
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 const contestPages = [
+  ...reportingPages,
   { path: "/editals", label: "Editais", icon: FileText },
   { path: "/cycles", label: "Ciclos", icon: RefreshCw },
   { path: "/cycle-guide", label: "Guia do Ciclo", icon: BookOpen },
@@ -29,11 +39,20 @@ const contestPages = [
 function useContestArea() {
   const { pathname, search } = useLocation();
   return ["/editals", "/cycles", "/cycle-guide"].includes(pathname)
-    || (["/study", "/history"].includes(pathname) && new URLSearchParams(search).get("area") === "concurso");
+    || (areaPaths.includes(pathname) && new URLSearchParams(search).get("area") === "concurso");
 }
 
 function WebLayout() {
   const contests = useContestArea();
+  const { pathname, search } = useLocation();
+  const reportPage = reportingPages.some(({ path }) => path === pathname);
+  function areaDestination(contest: boolean) {
+    if (!reportPage) return contest ? "/editals" : "/knowledge";
+    const params = new URLSearchParams(search);
+    if (contest) params.set("area", "concurso");
+    else params.delete("area");
+    return { pathname, search: params.toString() };
+  }
   const study = useQuery({ queryKey: studyKey, queryFn: () => request<WebStudyState>("") });
   return (
     <div className="min-h-screen bg-background text-foreground md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
@@ -43,12 +62,12 @@ function WebLayout() {
           <p className="font-semibold">Operação Sigma</p>
         </div>
         <div role="group" aria-label="Área de estudo" className="flex flex-wrap gap-2 px-4 pt-4 md:grid md:px-5">
-          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", !contests && "bg-primary/15 text-primary")} to="/knowledge" aria-current={!contests ? "true" : undefined}>Programação</Link>
-          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", contests && "bg-primary/15 text-primary")} to="/editals" aria-current={contests ? "true" : undefined}>Concursos</Link>
+          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", !contests && "bg-primary/15 text-primary")} to={areaDestination(false)} aria-current={!contests ? "true" : undefined}>Programação</Link>
+          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", contests && "bg-primary/15 text-primary")} to={areaDestination(true)} aria-current={contests ? "true" : undefined}>Concursos</Link>
         </div>
         <nav aria-label="Menu principal" className="flex flex-wrap gap-1 p-3 md:mt-5 md:grid">
           {(contests ? contestPages : pages).map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={contests && ["/study", "/history"].includes(path) ? path + "?area=concurso" : path} className={({ isActive }) => cn(
+            <NavLink key={path} to={contests && areaPaths.includes(path) ? path + "?area=concurso" : path} className={({ isActive }) => cn(
               "flex items-center gap-2 rounded-md px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               isActive ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}>
@@ -74,7 +93,7 @@ function WebLayout() {
 
 function InitialWebPage() {
   const { hash } = useLocation();
-  return <Navigate to={hash === "#historico" ? "/history" : "/study"} replace />;
+  return <Navigate to={hash === "#historico" ? "/history" : "/dashboard"} replace />;
 }
 
 function WebKnowledge() {
@@ -203,6 +222,11 @@ function WebHistory() {
   );
 }
 
+function WebReportsPage({ weekly = false }: { weekly?: boolean }) {
+  const area = useContestArea() ? "concurso" : "programacao";
+  return weekly ? <WebWeeklyReport area={area} /> : <WebStudyDashboard area={area} />;
+}
+
 export default function WebApp() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -210,6 +234,8 @@ export default function WebApp() {
         <Routes>
           <Route index element={<InitialWebPage />} />
           <Route element={<WebLayout />}>
+            <Route path="/dashboard" element={<WebReportsPage />} />
+            <Route path="/weekly" element={<WebReportsPage weekly />} />
             <Route path="/knowledge" element={<WebKnowledge />} />
             <Route path="/editals" element={<WebEditals />} />
             <Route path="/cycles" element={<WebCycles />} />

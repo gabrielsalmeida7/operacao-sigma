@@ -1,5 +1,36 @@
 import type { TqrPhase } from "./db/types";
 
+export type WebStudyArea = "concurso" | "programacao";
+
+export interface WebStudyTotals {
+  seconds: number;
+  sessions: number;
+  questions: number;
+  correct: number;
+  mocks: number;
+}
+
+export interface WebStudyDay extends WebStudyTotals {
+  date: string;
+}
+
+export interface WebSubjectTotals extends WebStudyTotals {
+  id: number | null;
+  name: string;
+}
+
+export interface WebStudyWeek {
+  today: string;
+  start: string;
+  end: string;
+  previousStart: string;
+  previousEnd: string;
+  current: WebStudyTotals;
+  previous: WebStudyTotals;
+  days: WebStudyDay[];
+  subjects: WebSubjectTotals[];
+}
+
 export interface WebStudyCourse {
   code: string;
   name: string;
