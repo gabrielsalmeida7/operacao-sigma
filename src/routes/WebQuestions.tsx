@@ -9,11 +9,10 @@ import { elapsedTimerMs } from "@/lib/web-timer";
 import { useWebClock } from "@/routes/WebTimerControls";
 import { SEGMENT_LABELS, TQR_ACCURACY_GATE } from "@/lib/study-cycles/constants";
 import { TQR_PHASE_LABELS, TQR_PHASE_SECONDS, nextTqrPhase } from "@/lib/study-cycles/tqrSession";
-import { requestWebStudy, WEB_STUDY_QUERY, type WebContestSubject, type WebQuestionEntry, type WebQuestionTopic, type WebStudyState } from "@/lib/web-study";
+import { requestWebStudy, WEB_STUDY_QUERY, type WebContestSubject, type WebQuestionTopic, type WebStudyState } from "@/lib/web-study";
 
 const panel = "space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5";
 const selectClass = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 function questionCounts(form: FormData) {
   return { resolved: Number(form.get("resolved")), correct: Number(form.get("correct")) };
@@ -205,25 +204,3 @@ export function WebTqr({ state }: { state: WebStudyState }) {
     </section>
   );
 }
-
-export function WebQuestionHistory({ entries }: { entries: WebQuestionEntry[] }) {
-  return (
-    <section aria-labelledby="web-question-history-heading" className="space-y-3">
-      <h2 id="web-question-history-heading" className="text-xl font-semibold">Histórico de questões</h2>
-      {entries.length === 0 ? <p className="text-sm text-muted-foreground">As questões e os simulados registrados aparecem aqui.</p>
-        : <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-          {entries.map((entry) => (
-            <li key={entry.id} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 p-4">
-              <div className="min-w-0 break-words">
-                <p className="font-medium">{entry.disciplineName ?? "Sem matéria"} · {entry.isSimulado ? "Simulado" : entry.isTqr ? "TQR" : "Questões"}</p>
-                {entry.topicName && <p className="text-sm text-muted-foreground">{entry.topicName}{entry.segment ? " · Segmento " + SEGMENT_LABELS[entry.segment - 1] : ""}</p>}
-                <time className="text-sm text-muted-foreground" dateTime={entry.createdAt}>{dateFormat.format(new Date(entry.createdAt))}</time>
-              </div>
-              <span className="text-sm tabular-nums">{entry.correctCount}/{entry.resolvedCount} acertos</span>
-            </li>
-          ))}
-        </ul>}
-    </section>
-  );
-}
-

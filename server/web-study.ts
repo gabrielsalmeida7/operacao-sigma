@@ -4,6 +4,7 @@ import type { InitializedDatabase } from "./database";
 import { addContestRoutes, loadContests } from "./web-contests";
 import { addQuestionRoutes, loadWebQuestions, loadWebTqr } from "./web-questions";
 import { addStudyReportRoutes } from "./web-reports";
+import { addHistoryRoutes } from "./web-history";
 import { addTimerRoutes, finishWebClock } from "./web-timers";
 import { addTopicManagementRoutes } from "./web-topics";
 import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
@@ -147,6 +148,7 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   addContestRoutes(app, db);
   addQuestionRoutes(app, db);
   addStudyReportRoutes(app, db);
+  addHistoryRoutes(app, db);
   addTopicManagementRoutes(app, db);
   addTimerRoutes(app, db);
   return app;

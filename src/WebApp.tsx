@@ -7,7 +7,8 @@ import { ProgrammingCurriculumView } from "@/components/knowledge/ProgrammingCur
 import { cn, formatDuration } from "@/lib/utils";
 import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as studyKey, type WebStudyState } from "@/lib/web-study";
 import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
-import { WebQuestionForm, WebQuestionHistory, WebTqr } from "@/routes/WebQuestions";
+import { WebQuestionForm, WebTqr } from "@/routes/WebQuestions";
+import { WebHistory } from "@/routes/WebHistory";
 import { WebPomodoro, useWebClock } from "@/routes/WebTimerControls";
 import { POMODORO_PHASE_SECONDS } from "@/lib/gamification/pomodoro";
 import { elapsedTimerMs } from "@/lib/web-timer";
@@ -28,7 +29,6 @@ const pages = [
   { path: "/study", label: "Estudo", icon: Timer },
   { path: "/history", label: "Histórico", icon: History },
 ];
-const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 const contestPages = [
   ...reportingPages,
@@ -49,10 +49,14 @@ function useContestArea() {
 function WebLayout() {
   const contests = useContestArea();
   const { pathname, search } = useLocation();
-  const reportPage = reportingPages.some(({ path }) => path === pathname);
+  const reportPage = pathname === "/history" || reportingPages.some(({ path }) => path === pathname);
   function areaDestination(contest: boolean) {
     if (!reportPage) return contest ? "/editals" : "/knowledge";
     const params = new URLSearchParams(search);
+    if (pathname === "/history" && contest !== contests) {
+      params.delete("subject");
+      params.delete("page");
+    }
     if (contest) params.set("area", "concurso");
     else params.delete("area");
     return { pathname, search: params.toString() };
@@ -211,29 +215,8 @@ function WebStudy() {
   );
 }
 
-function WebHistory() {
-  const { history, questions } = useOutletContext<WebStudyState>();
-  const contests = useContestArea();
-  const sessions = history.filter((item) => item.area === (contests ? "concurso" : "programacao"));
-  return (
-    <section aria-labelledby="web-history-heading" className="space-y-5">
-      <h1 id="web-history-heading" className="text-3xl font-bold tracking-tight">{contests ? "Histórico de Concursos" : "Histórico de sessões"}</h1>
-      {contests && <h2 className="text-xl font-semibold">Sessões de estudo</h2>}
-      {sessions.length === 0
-        ? <div className="space-y-3 rounded-lg border border-border bg-card p-5">
-            <p className="text-sm text-muted-foreground">As sessões finalizadas aparecem aqui.</p>
-            <Button asChild variant="outline"><Link to={contests ? "/study?area=concurso" : "/study"}>Ir para Estudo</Link></Button>
-          </div>
-        : <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {sessions.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
-              <div><p className="font-medium">{item.disciplineName}</p>
-                <time className="text-sm text-muted-foreground" dateTime={item.startedAt}>{dateFormat.format(new Date(item.startedAt))}</time></div>
-              <span className="font-mono text-sm tabular-nums">{formatDuration(item.durationSec)}</span>
-            </li>)}
-          </ul>}
-      {contests && <WebQuestionHistory entries={questions} />}
-    </section>
-  );
+function WebHistoryPage() {
+  return <WebHistory area={useContestArea() ? "concurso" : "programacao"} />;
 }
 
 function WebReportsPage({ weekly = false }: { weekly?: boolean }) {
@@ -256,7 +239,7 @@ export default function WebApp() {
             <Route path="/cycles" element={<WebCycles />} />
             <Route path="/cycle-guide" element={<WebCycleGuide />} />
             <Route path="/study" element={<WebStudy />} />
-            <Route path="/history" element={<WebHistory />} />
+            <Route path="/history" element={<WebHistoryPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/study" replace />} />
         </Routes>

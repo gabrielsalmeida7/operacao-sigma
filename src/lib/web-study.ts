@@ -11,6 +11,38 @@ export interface WebStudyTotals {
   mocks: number;
 }
 
+export type WebHistoryKind = "session" | "questions" | "mock";
+
+export interface WebHistoryEntry {
+  id: number;
+  kind: WebHistoryKind;
+  timestamp: string;
+  disciplineName: string | null;
+  durationSec: number;
+  resolvedCount: number;
+  correctCount: number;
+  topicName: string | null;
+  segment: number | null;
+  isTqr: number;
+}
+
+export interface WebHistoryMonth extends WebStudyTotals {
+  month: string;
+}
+
+export interface WebStudyHistory {
+  records: WebHistoryEntry[];
+  subjects: { id: number | null; name: string | null }[];
+  months: WebHistoryMonth[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  year: number;
+  firstYear: number;
+  today: string;
+}
+
 export interface WebStudyDay extends WebStudyTotals {
   date: string;
 }
