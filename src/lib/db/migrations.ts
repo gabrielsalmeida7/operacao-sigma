@@ -304,6 +304,17 @@ export const MIGRATIONS: string[] = [
     completedAt TEXT NOT NULL,
     UNIQUE(cycleId, blockNumber, lap)
   )`,
+  `ALTER TABLE StudyCycleCompletion ADD COLUMN webBlockTitle TEXT`,
+  `CREATE TABLE IF NOT EXISTS WebCycleMixedActivity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    disciplineId INTEGER,
+    minutes INTEGER NOT NULL,
+    note TEXT,
+    createdAt TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    correct INTEGER NOT NULL DEFAULT 0
+  )`,
   // v6 — bookmark "onde parei" por matéria
   `ALTER TABLE Discipline ADD COLUMN bookmarkLessonCode TEXT`,
   `ALTER TABLE Discipline ADD COLUMN bookmarkPdfName TEXT`,

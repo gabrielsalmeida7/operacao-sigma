@@ -123,6 +123,7 @@ function TopicManager({ subject }: { subject: WebContestSubject }) {
             <p className="font-medium">{item.lessonCode} · {item.name}</p>
             <p className="text-sm text-muted-foreground">{item.totalCorrect}/{item.totalResolved} acertos
               {item.lastAccuracyPercent !== null && " · " + item.lastAccuracyPercent + "% no último TQR"}</p>
+            {item.segments.length > 0 && <p className="text-sm text-muted-foreground">{item.segments.map((s)=>"Segmento "+(["A","B","C"][s.segment-1] ?? s.segment)+" "+s.correct+"/"+s.resolved).join(" · ")}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{item.webArchived ? "Arquivado" : statusLabel[item.topicStatus]}</Badge>

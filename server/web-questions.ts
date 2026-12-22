@@ -44,7 +44,7 @@ function counts(body: Record<string, unknown> | null): Counts | null {
   return { resolved, correct };
 }
 
-function recordQuestions(
+export function recordQuestions(
   database: Database.Database,
   input: Counts & { subject: Subject; topicId: number | null; segment?: number | null; sessionId?: number; entryId?: string; mock?: boolean },
   now: string,
@@ -74,8 +74,8 @@ function recordQuestions(
 }
 
 function currentCycleBlock(database: Database.Database, cycle: NonNullable<ReturnType<typeof readCycle>>) {
-  return database.prepare("SELECT id, disciplineId FROM StudyCycleBlock WHERE cycleId=? AND blockNumber=?")
-    .get(cycle.id, cycle.currentBlockNumber) as { id: number; disciplineId: number | null } | undefined;
+  return database.prepare("SELECT id, disciplineId, blockType FROM StudyCycleBlock WHERE cycleId=? AND blockNumber=?")
+    .get(cycle.id, cycle.currentBlockNumber) as { id: number; disciplineId: number | null; blockType: string } | undefined;
 }
 
 export function addQuestionRoutes(app: Hono, db: Store) {
@@ -130,7 +130,7 @@ export function addQuestionRoutes(app: Hono, db: Store) {
       const cycle = readCycle(database);
       if (!cycle || cycle.id !== body?.cycleId || cycle.updatedAt !== body.revision) return null;
       const block = currentCycleBlock(database, cycle);
-      if (!block?.disciplineId || block.id !== body.blockId) return null;
+      if (!block?.disciplineId || block.blockType !== "DISCIPLINE" || block.id !== body.blockId) return null;
       const subject = database.prepare(subjectSql).get(block.disciplineId) as Subject | undefined;
       if (!subject || database.prepare("SELECT 1 FROM StudySession WHERE webClock=1 AND isActive=1").get()) return null;
 

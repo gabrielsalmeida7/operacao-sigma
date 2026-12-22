@@ -2,33 +2,33 @@ import type { Hono } from "hono";
 import type Database from "better-sqlite3";
 import type { InitializedDatabase } from "./database";
 import { cycleDisciplines, replaceCycleQueue } from "./web-cycle-planning";
-import { lapColor } from "../src/lib/study-cycles/constants";
+import { BLOCK_TYPE_LABELS, lapColor } from "../src/lib/study-cycles/constants";
 import type { WebContestCycle, WebContestEdital, WebContestState, WebContestSubject, WebCycleBlock } from "../src/lib/web-study";
 
 type Store = InitializedDatabase["client"];
 type Cycle = Omit<WebContestCycle, "blocks" | "lockedBlockIds" | "completedBlockNumbers">;
 type PositionedBlock = Pick<WebCycleBlock, "id" | "blockNumber"> & { dayNumber: number; slotInDay: number };
 const completionsSql = "SELECT blockNumber FROM StudyCycleCompletion WHERE cycleId=? AND lap=?";
-const activeContestSql = "SELECT 1 FROM StudySession s JOIN Discipline d ON d.id=s.disciplineId "
+export const activeContestSql = "SELECT 1 FROM StudySession s JOIN Discipline d ON d.id=s.disciplineId "
   + "JOIN LifeArea a ON a.id=COALESCE(s.lifeAreaId,d.lifeAreaId) WHERE s.webClock=1 AND s.isActive=1 AND a.slug='concurso' LIMIT 1";
 const positionsSql = "SELECT id, blockNumber, dayNumber, slotInDay FROM StudyCycleBlock WHERE cycleId=? ORDER BY blockNumber";
 
 function lockedBlockIds(blocks: Pick<WebCycleBlock, "id" | "blockNumber">[], current: number, completion: { blockNumber: number }[], timerActive: boolean) {
   const completed = new Set(completion.map(({ blockNumber }) => blockNumber));
-  return blocks.filter(({ blockNumber }) => blockNumber < current || completed.has(blockNumber) || (timerActive && blockNumber === current))
+  return blocks.filter(({ blockNumber }) => completed.has(blockNumber) || (timerActive && blockNumber === current))
     .map(({ id }) => id);
 }
 const currentCycleSql = "SELECT c.id,c.name,c.editalId,c.currentBlockNumber,c.currentLap,c.sessionMinutes,c.updatedAt,c.weeklySessions,c.webWeighted,c.webRebuildPending,"
   + "EXISTS(SELECT 1 FROM StudyCycleCompletion p JOIN StudyCycleBlock b ON b.cycleId=p.cycleId AND b.blockNumber=p.blockNumber "
-  + "WHERE p.cycleId=c.id AND (p.lap<c.currentLap OR (p.lap=c.currentLap AND p.blockNumber<c.currentBlockNumber))) AS canUndo "
+  + "WHERE p.cycleId=c.id AND p.lap<=c.currentLap) AS canUndo "
   + "FROM StudyCycle c WHERE c.isActive=1 ORDER BY c.id DESC LIMIT 1";
 
 export async function loadContests(db: Store): Promise<WebContestState> {
   const subjects = await db.select<WebContestSubject[]>(
-    "SELECT d.id, d.name, d.blockMinutes, d.pdfsCurrent, d.pdfsTotal, d.isInCycle, d.cycleState, d.weightPercent, d.bookmarkLessonCode, d.bookmarkPdfName, d.bookmarkNote FROM Discipline d JOIN LifeArea a ON a.id = d.lifeAreaId WHERE a.slug = 'concurso' ORDER BY d.name",
+    "SELECT d.id, d.name, d.blockMinutes, d.pdfsCurrent, d.pdfsTotal, d.isInCycle, d.cycleState, d.studyPhase, d.theoryComplete, d.weightPercent, d.bookmarkLessonCode, d.bookmarkPdfName, d.bookmarkNote FROM Discipline d JOIN LifeArea a ON a.id = d.lifeAreaId WHERE a.slug = 'concurso' ORDER BY d.name",
   );
-  const editals = await db.select<Omit<WebContestEdital, "subjectIds">[]>(
-    "SELECT id, name, organ, examDate, notes FROM TargetEdital WHERE isActive = 1 ORDER BY examDate, id",
+  const editals = await db.select<(Omit<WebContestEdital, "subjectIds"> & { isActive: number })[]>(
+    "SELECT id, name, organ, examDate, notes, isActive FROM TargetEdital ORDER BY examDate, id",
   );
   const links = await db.select<{ editalId: number; disciplineId: number }[]>(
     "SELECT ed.editalId, ed.disciplineId FROM EditalDiscipline ed JOIN Discipline d ON d.id = ed.disciplineId JOIN LifeArea a ON a.id=d.lifeAreaId WHERE a.slug='concurso' ORDER BY ed.id",
@@ -41,7 +41,8 @@ export async function loadContests(db: Store): Promise<WebContestState> {
   const completions = cycle ? await db.select<{ blockNumber: number }[]>(completionsSql, [cycle.id, cycle.currentLap]) : [];
   return {
     subjects,
-    editals: editals.map((edital) => ({ ...edital, subjectIds: links.filter((link) => link.editalId === edital.id).map((link) => link.disciplineId) })),
+    editals: editals.filter(({ isActive }) => isActive).map(({ isActive: _status, ...edital }) => ({ ...edital, subjectIds: links.filter((link) => link.editalId === edital.id).map((link) => link.disciplineId) })),
+    archivedEditals: editals.filter(({ isActive }) => !isActive).map(({ isActive: _status, ...edital }) => ({ ...edital, subjectIds: links.filter((link) => link.editalId === edital.id).map((link) => link.disciplineId) })),
     cycle: cycle ? {
       ...cycle, blocks, completedBlockNumbers: completions.map(({ blockNumber }) => blockNumber), lockedBlockIds: lockedBlockIds(
         blocks, cycle.currentBlockNumber, completions,
@@ -56,7 +57,7 @@ function validDate(value: string): boolean {
   const parsed = Date.parse(value);
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
 }
-function nextCycleRevision(previous: string) {
+export function nextCycleRevision(previous: string) {
   return new Date(Math.max(Date.now(), (Date.parse(previous) || 0) + 1)).toISOString();
 }
 export function readCycle(database: Database.Database) {
@@ -70,11 +71,13 @@ export function advanceCycle(database: Database.Database, current: Cycle, now: s
   if (index < 0) return false;
   const completed = new Set((database.prepare(completionsSql).all(current.id, current.currentLap) as { blockNumber: number }[])
     .map(({ blockNumber }) => blockNumber));
-  const pending = numbers.slice(index + 1).find((number) => !completed.has(number));
+  const pending = [...numbers.slice(index + 1), ...numbers.slice(0, index)].find((number) => !completed.has(number));
   const next = pending ?? numbers[0]!;
   const lap = pending === undefined ? current.currentLap + 1 : current.currentLap;
-  database.prepare("INSERT OR IGNORE INTO StudyCycleCompletion (cycleId, blockNumber, lap, weekColor, completedAt) VALUES (?,?,?,?,?)")
-    .run(current.id, current.currentBlockNumber, current.currentLap, lapColor(current.currentLap).hex, now);
+  const block = database.prepare("SELECT b.blockType,d.name FROM StudyCycleBlock b LEFT JOIN Discipline d ON d.id=b.disciplineId WHERE b.cycleId=? AND b.blockNumber=?")
+    .get(current.id,current.currentBlockNumber) as {blockType:keyof typeof BLOCK_TYPE_LABELS;name:string|null};
+  database.prepare("INSERT OR IGNORE INTO StudyCycleCompletion (cycleId, blockNumber, lap, weekColor, completedAt, webBlockTitle) VALUES (?,?,?,?,?,?)")
+    .run(current.id, current.currentBlockNumber, current.currentLap, lapColor(current.currentLap).hex, now, block.name ?? BLOCK_TYPE_LABELS[block.blockType] ?? "Bloco");
   if (pending === undefined && current.webWeighted) {
     const queued = database.prepare("SELECT webRebuildPending FROM StudyCycle WHERE id=? AND webRebuildPending=1").get(current.id);
     if (queued && replaceCycleQueue(database, current, lap, nextCycleRevision(current.updatedAt))) return true;
@@ -249,8 +252,8 @@ export function addContestRoutes(app: Hono, db: Store) {
       if (!current || current.id !== id || current.updatedAt !== body?.revision || database.prepare(activeContestSql).get()) return false;
       const last = database.prepare(
         "SELECT c.id,c.blockNumber,c.lap FROM StudyCycleCompletion c JOIN StudyCycleBlock b ON b.cycleId=c.cycleId AND b.blockNumber=c.blockNumber "
-        + "WHERE c.cycleId=? AND (c.lap<? OR (c.lap=? AND c.blockNumber<?)) ORDER BY c.lap DESC,c.id DESC LIMIT 1",
-      ).get(id, current.currentLap, current.currentLap, current.currentBlockNumber) as { id: number; blockNumber: number; lap: number } | undefined;
+        + "WHERE c.cycleId=? AND c.lap<=? ORDER BY c.lap DESC,c.id DESC LIMIT 1",
+      ).get(id, current.currentLap) as { id: number; blockNumber: number; lap: number } | undefined;
       if (!last) return false;
       database.prepare("DELETE FROM StudyCycleCompletion WHERE id=?").run(last.id);
       database.prepare("UPDATE StudyCycle SET currentBlockNumber=?,currentLap=?,weekColorIndex=?,updatedAt=? WHERE id=?")

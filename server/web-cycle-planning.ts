@@ -17,7 +17,7 @@ export function cycleDisciplines(database: Database.Database, editalId: number |
 
 function weightedBlocks(database: Database.Database, cycle: CyclePlan) {
   const disciplines = cycleDisciplines(database, cycle.editalId);
-  const allowed = new Set(disciplines.map(({ id }) => id));
+  const allowed = new Set(disciplines.filter((item) => item.isInCycle && item.cycleState !== "LOCKED").map(({ id }) => id));
   const manual = (database.prepare("SELECT * FROM StudyCycleBlock WHERE cycleId=? AND isManualOverride=1 ORDER BY blockNumber")
     .all(cycle.id) as StudyCycleBlock[]).filter((block) => block.disciplineId === null || allowed.has(block.disciplineId));
   const weighted = generateCycleBlocks({ disciplines, weeklySessions: cycle.weeklySessions, useAtrfTemplate: false });

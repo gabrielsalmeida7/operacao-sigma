@@ -24,7 +24,11 @@ export function addTopicManagementRoutes(app: Hono, db: InitializedDatabase["cli
     const topics = await db.select<WebManagedTopic[]>(
       "SELECT " + topicFields + " FROM DisciplineTopic WHERE disciplineId=? ORDER BY webArchived,sortOrder,lessonCode,id", [id],
     );
-    return context.json(topics);
+    const segments = await db.select<(WebManagedTopic["segments"][number] & {topicId:number})[]>(
+      "SELECT p.topicId,p.segment,p.resolved,p.correct FROM TopicSegmentProgress p JOIN DisciplineTopic t ON t.id=p.topicId WHERE t.disciplineId=? ORDER BY p.segment",
+      [id],
+    );
+    return context.json(topics.map((topic) => ({ ...topic, segments: segments.filter((segment) => segment.topicId === topic.id) })));
   });
 
   app.post("/subjects/:id/topics", async (context) => {

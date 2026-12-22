@@ -1,6 +1,6 @@
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BookOpen, ChartColumn, FileText, GitBranch, History, LayoutDashboard, RefreshCw, Shield, Timer } from "lucide-react";
+import { BookOpen, ChartColumn, FileText, FolderKanban, GitBranch, History, LayoutDashboard, RefreshCw, Shield, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StudyMaterials } from "@/components/study/StudyMaterials";
 import { ProgrammingCurriculumView } from "@/components/knowledge/ProgrammingCurriculum";
@@ -9,10 +9,12 @@ import { contestCourseCode, requestWebStudy as request, WEB_STUDY_QUERY as study
 import { WebEditals, WebCycles, WebCycleGuide } from "@/routes/WebContests";
 import { WebQuestionForm, WebTqr } from "@/routes/WebQuestions";
 import { WebHistory } from "@/routes/WebHistory";
+import { WebProgrammingProjectsPage } from "@/routes/WebProgrammingProjects";
 import { WebPomodoro, useWebClock } from "@/routes/WebTimerControls";
 import { POMODORO_PHASE_SECONDS } from "@/lib/gamification/pomodoro";
 import { elapsedTimerMs } from "@/lib/web-timer";
 
+import { WebContestSubjects } from "@/routes/WebContestManagement";
 import { WebTopics } from "@/routes/WebTopics";
 import { WebStudyDashboard, WebWeeklyReport } from "@/routes/WebStudyReports";
 
@@ -26,6 +28,7 @@ const areaPaths = ["/dashboard", "/weekly", "/study", "/history"];
 const pages = [
   ...reportingPages,
   { path: "/knowledge", label: "Conhecimento", icon: GitBranch },
+  { path: "/projects", label: "Projetos", icon: FolderKanban },
   { path: "/study", label: "Estudo", icon: Timer },
   { path: "/history", label: "Histórico", icon: History },
 ];
@@ -34,6 +37,7 @@ const contestPages = [
   ...reportingPages,
   { path: "/editals", label: "Editais", icon: FileText },
   { path: "/cycles", label: "Ciclos", icon: RefreshCw },
+  { path: "/subjects", label: "Matérias", icon: BookOpen },
   { path: "/topics", label: "Tópicos", icon: GitBranch },
   { path: "/cycle-guide", label: "Guia do Ciclo", icon: BookOpen },
   { path: "/study", label: "Estudo", icon: Timer },
@@ -42,7 +46,7 @@ const contestPages = [
 
 function useContestArea() {
   const { pathname, search } = useLocation();
-  return ["/editals", "/cycles", "/cycle-guide", "/topics"].includes(pathname)
+  return ["/editals", "/cycles", "/cycle-guide", "/topics", "/subjects"].includes(pathname)
     || (areaPaths.includes(pathname) && new URLSearchParams(search).get("area") === "concurso");
 }
 
@@ -233,8 +237,10 @@ export default function WebApp() {
           <Route element={<WebLayout />}>
             <Route path="/dashboard" element={<WebReportsPage />} />
             <Route path="/weekly" element={<WebReportsPage weekly />} />
+            <Route path="/projects" element={<WebProgrammingProjectsPage />} />
             <Route path="/knowledge" element={<WebKnowledge />} />
             <Route path="/editals" element={<WebEditals />} />
+            <Route path="/subjects" element={<WebContestSubjects />} />
             <Route path="/topics" element={<WebTopics />} />
             <Route path="/cycles" element={<WebCycles />} />
             <Route path="/cycle-guide" element={<WebCycleGuide />} />

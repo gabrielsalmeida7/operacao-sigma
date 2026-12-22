@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { formatDateBR } from "@/lib/dates";
+import { ContestArchive, CycleBlockControls, CycleRecords } from "./WebContestManagement";
 import { BLOCK_TYPE_LABELS, CYCLE_STATE_LABELS } from "@/lib/study-cycles/constants";
 import { ESTRATEGIA_ATRF_COURSES } from "@/lib/study-cycles/estrategiaCatalog";
 import type { CycleBlockType } from "@/lib/db/types";
@@ -101,6 +102,7 @@ export function WebEditals() {
           </details>
         ))}
       </div>
+      <ContestArchive />
     </div>
   );
 }
@@ -216,7 +218,7 @@ function WeightedCycle({ cycle, subjects, edital, busy }: {
 }
 
 export function WebCycles() {
-  const { contests: { editals, cycle, subjects }, tqr, active } = useOutletContext<WebStudyState>();
+  const { contests: { editals, archivedEditals, cycle, subjects }, tqr, active } = useOutletContext<WebStudyState>();
   const [search] = useSearchParams();
   const [adjusting, setAdjusting] = useState(false);
   const eligible = editals.filter((edital) => edital.subjectIds.length > 0);
@@ -224,6 +226,7 @@ export function WebCycles() {
   const [minutes, setMinutes] = useState("50");
   const editalId = eligible.some((edital) => String(edital.id) === choice) ? choice : String(eligible[0]?.id ?? "");
   const current = cycle?.blocks.find(({ blockNumber }) => blockNumber === cycle.currentBlockNumber);
+  const activeEdital = [...editals, ...archivedEditals].find((item) => item.id === cycle?.editalId);
   const action = useContestAction();
 
   return (
@@ -244,7 +247,7 @@ export function WebCycles() {
             {current?.studyHint && <p className="text-sm text-muted-foreground">{current.studyHint}</p>}
             {current && <div className="flex flex-wrap gap-2">
               {current.disciplineId !== null && <Button asChild><Link to={"/study?area=concurso&disciplina=" + contestCourseCode(current.disciplineId)}>Estudar matéria</Link></Button>}
-              {current.disciplineId !== null && <Button asChild variant="outline"><Link to="/study?area=concurso&modo=tqr">{tqr ? "Retomar TQR" : "Iniciar TQR"}</Link></Button>}
+              {current.disciplineId !== null && current.blockType === "DISCIPLINE" && <Button asChild variant="outline"><Link to="/study?area=concurso&modo=tqr">{tqr ? "Retomar TQR" : "Iniciar TQR"}</Link></Button>}
               {current.disciplineId !== null && <Button asChild variant="outline"><Link to={"/topics?disciplina=" + current.disciplineId}>Gerenciar tópicos</Link></Button>}
               <Button variant="outline" disabled={action.isPending || adjusting || Boolean(tqr)} onClick={() => action.mutate({
                 path: "/cycles/" + cycle.id + "/complete", body: { block: cycle.currentBlockNumber, lap: cycle.currentLap, revision: cycle.updatedAt },
@@ -266,7 +269,9 @@ export function WebCycles() {
                 {block.blockNumber === cycle.currentBlockNumber ? <Badge>Próximo</Badge> : cycle.completedBlockNumbers.includes(block.blockNumber) && <Badge variant="outline">Concluído</Badge>}
               </li>)}
             </ol>
-            <WeightedCycle key={cycle.id} cycle={cycle} subjects={subjects} edital={editals.find((item) => item.id === cycle.editalId)} busy={action.isPending} />
+            <CycleBlockControls key={cycle.id} cycle={cycle} subjects={subjects.filter((item)=>!activeEdital||activeEdital.subjectIds.includes(item.id))}
+              busy={action.isPending || active?.area === "concurso"} />
+            <WeightedCycle key={cycle.id} cycle={cycle} subjects={subjects} edital={activeEdital} busy={action.isPending} />
           </>}
         </>
       ) : eligible.length > 0 ? (
@@ -291,6 +296,7 @@ export function WebCycles() {
       ) : (
         <div className={panel}><p className="text-sm text-muted-foreground">Você precisa de um edital com matérias para criar um ciclo.</p><Button asChild><Link to="/editals">Abrir Editais</Link></Button></div>
       )}
+      <CycleRecords subjects={subjects} />
     </div>
   );
 }

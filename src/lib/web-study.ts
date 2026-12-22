@@ -118,6 +118,7 @@ export interface WebManagedTopic extends WebQuestionTopic {
   topicStatus: TopicStudyStatus;
   lastAccuracyPercent: number | null;
   webArchived: number;
+  segments: {segment:number; resolved:number; correct:number}[];
 }
 
 export interface WebQuestionEntry {
@@ -152,6 +153,8 @@ export interface WebContestSubject {
   pdfsCurrent: number;
   isInCycle: number;
   cycleState: CycleState;
+  studyPhase: "PDF" | "QUESTIONS";
+  theoryComplete: number;
   weightPercent: number;
   bookmarkLessonCode: string | null;
   bookmarkPdfName: string | null;
@@ -197,6 +200,7 @@ export interface WebContestCycle {
 export interface WebContestState {
   subjects: WebContestSubject[];
   editals: WebContestEdital[];
+  archivedEditals: WebContestEdital[];
   cycle: WebContestCycle | null;
 }
 

@@ -125,7 +125,7 @@ export function WebTqr({ state }: { state: WebStudyState }) {
   const [summary, setSummary] = useState<{ percent: number; passed: boolean; discipline: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const block = cycle?.blocks.find((item) => item.blockNumber === cycle.currentBlockNumber);
-  const subject = state.contests.subjects.find((item) => item.id === block?.disciplineId);
+  const subject = block?.blockType === "DISCIPLINE" ? state.contests.subjects.find((item) => item.id === block.disciplineId) : undefined;
   const phase = tqr?.phase;
   const next = phase ? nextTqrPhase(phase) : null;
   const remaining = tqr && active ? Math.max(0, TQR_PHASE_SECONDS[tqr.phase] - Math.floor(
