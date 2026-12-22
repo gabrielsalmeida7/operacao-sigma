@@ -9,6 +9,9 @@ import { addContestManagementRoutes } from "./web-contest-management";
 import { addProgrammingProjectRoutes } from "./web-projects";
 import { addTimerRoutes, finishWebClock } from "./web-timers";
 import { addTopicManagementRoutes } from "./web-topics";
+import { addSettingsAndBackupRoutes } from "./web-settings";
+import { addPersonalRoutes } from "./web-personal";
+import { addGamificationRoutes, awardWebXp } from "./web-gamification";
 import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/db/programming-curriculum";
 import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
 import type { WebActiveStudySession, WebStudySession } from "../src/lib/web-study";
@@ -49,7 +52,13 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
       if (origin && (!URL.canParse(origin) || new URL(origin).host !== new URL(context.req.url).host)) {
         return context.json({ error: "Origem inválida." }, 403);
       }
-      if (!context.req.header("Content-Type")?.toLowerCase().startsWith("application/json")) {
+      const contentType = context.req.header("Content-Type")?.toLowerCase() ?? "";
+      const isBinaryBackup = context.req.path.endsWith("/backup/import");
+      if (isBinaryBackup) {
+        if (!contentType.startsWith("application/octet-stream")) {
+          return context.json({ error: "Envie o arquivo .db como application/octet-stream." }, 415);
+        }
+      } else if (!contentType.startsWith("application/json")) {
         return context.json({ error: "Envie JSON." }, 415);
       }
     }
@@ -145,6 +154,8 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
       "SELECT " + sessionColumns + " FROM " + sessionTables + " WHERE " + recognized + " AND s.webClock = 1 AND s.id = ?", [id],
     );
     if (!record) return context.json({ error: "Sessão web não encontrada." }, 404);
+    const minutes = Math.round(record.durationSec / 60);
+    if (minutes > 0) awardWebXp(db, "MINUTE_STUDIED", minutes);
     return context.json(record);
   });
   addContestRoutes(app, db);
@@ -155,5 +166,8 @@ export function studyRoutes(db: InitializedDatabase["client"]) {
   addContestManagementRoutes(app, db);
   addTopicManagementRoutes(app, db);
   addTimerRoutes(app, db);
+  addSettingsAndBackupRoutes(app, db);
+  addPersonalRoutes(app, db);
+  addGamificationRoutes(app, db);
   return app;
 }

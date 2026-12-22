@@ -1,6 +1,6 @@
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useOutletContext, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BookOpen, ChartColumn, FileText, FolderKanban, GitBranch, History, LayoutDashboard, RefreshCw, Shield, Timer } from "lucide-react";
+import { Activity, BookOpen, ChartColumn, FileText, FolderKanban, Gift, GitBranch, History, Layers, LayoutDashboard, RefreshCw, Repeat, Settings, Sparkles, Swords, Target, Timer, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StudyMaterials } from "@/components/study/StudyMaterials";
 import { ProgrammingCurriculumView } from "@/components/knowledge/ProgrammingCurriculum";
@@ -17,6 +17,15 @@ import { elapsedTimerMs } from "@/lib/web-timer";
 import { WebContestSubjects } from "@/routes/WebContestManagement";
 import { WebTopics } from "@/routes/WebTopics";
 import { WebStudyDashboard, WebWeeklyReport } from "@/routes/WebStudyReports";
+import { WebSettings } from "@/routes/WebSettings";
+import { WebHabits } from "@/routes/WebHabits";
+import { WebLifeAreas } from "@/routes/WebLifeAreas";
+import { WebQuests } from "@/routes/WebQuests";
+import { WebActivity } from "@/routes/WebActivity";
+import { WebFuture } from "@/routes/WebFuture";
+import { WebMissions } from "@/routes/WebMissions";
+import { WebAchievements } from "@/routes/WebAchievements";
+import { WebRewards } from "@/routes/WebRewards";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const reportingPages = [
@@ -24,6 +33,19 @@ const reportingPages = [
   { path: "/weekly", label: "Relatório semanal", icon: ChartColumn },
 ];
 const areaPaths = ["/dashboard", "/weekly", "/study", "/history"];
+
+const personalPages = [
+  { path: "/habits", label: "Hábitos", icon: Repeat },
+  { path: "/quests", label: "Quests", icon: Swords },
+  { path: "/life-areas", label: "Áreas da vida", icon: Layers },
+  { path: "/missions", label: "Missões", icon: Target },
+  { path: "/achievements", label: "Conquistas", icon: Trophy },
+  { path: "/rewards", label: "Loja", icon: Gift },
+  { path: "/activity", label: "Atividade", icon: Activity },
+  { path: "/future", label: "Meu Futuro", icon: Sparkles },
+];
+
+const personalPathSet = new Set(personalPages.map((p) => p.path));
 
 const pages = [
   ...reportingPages,
@@ -53,9 +75,11 @@ function useContestArea() {
 function WebLayout() {
   const contests = useContestArea();
   const { pathname, search } = useLocation();
+  const isPersonal = personalPathSet.has(pathname);
+  const activeContext = isPersonal ? "personal" : contests ? "concurso" : "dev";
   const reportPage = pathname === "/history" || reportingPages.some(({ path }) => path === pathname);
   function areaDestination(contest: boolean) {
-    if (!reportPage) return contest ? "/editals" : "/knowledge";
+    if (!reportPage) return contest ? "/dashboard?area=concurso" : "/dashboard";
     const params = new URLSearchParams(search);
     if (pathname === "/history" && contest !== contests) {
       params.delete("subject");
@@ -65,32 +89,48 @@ function WebLayout() {
     else params.delete("area");
     return { pathname, search: params.toString() };
   }
+  const visiblePages = activeContext === "personal" ? personalPages : activeContext === "concurso" ? contestPages : pages;
   const study = useQuery({ queryKey: studyKey, queryFn: () => request<WebStudyState>("") });
   return (
-    <div className="min-h-screen bg-background text-foreground md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
-      <aside className="border-b border-border bg-sigma-panel md:sticky md:top-0 md:h-screen md:self-start md:border-b-0 md:border-r">
-        <div className="flex items-center gap-3 px-4 pt-4 md:px-5 md:pt-6">
-          <Shield className="h-6 w-6 shrink-0 text-primary" aria-hidden />
-          <p className="font-semibold">Operação Sigma</p>
+    <div className="min-h-screen text-foreground md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside className="flex flex-col border-b border-border bg-sigma-panel/95 md:sticky md:top-0 md:h-screen md:self-start md:overflow-y-auto md:border-b-0 md:border-r">
+        <div className="flex items-center gap-3 border-b border-border px-4 py-4 md:px-5 md:py-5">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/15 text-base font-extrabold text-primary shadow-[0_0_20px_-6px_hsl(var(--primary))]">
+            Σ
+          </span>
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Operação</p>
+            <p className="text-sm font-extrabold tracking-tight">SIGMA</p>
+          </div>
         </div>
-        <div role="group" aria-label="Área de estudo" className="flex flex-wrap gap-2 px-4 pt-4 md:grid md:px-5">
-          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", !contests && "bg-primary/15 text-primary")} to={areaDestination(false)} aria-current={!contests ? "true" : undefined}>Programação</Link>
-          <Link className={cn("rounded-md border border-border px-3 py-2 text-sm", contests && "bg-primary/15 text-primary")} to={areaDestination(true)} aria-current={contests ? "true" : undefined}>Concursos</Link>
+        <div role="group" aria-label="Área de estudo" className="flex flex-wrap gap-1.5 px-4 pt-4 md:grid md:px-4">
+          <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "dev" && "border-primary/45 bg-primary/15 text-primary")} to={areaDestination(false)} aria-current={activeContext === "dev" ? "true" : undefined}>SIGMA_2.0::DEV</Link>
+          <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "concurso" && "border-primary/45 bg-primary/15 text-primary")} to={areaDestination(true)} aria-current={activeContext === "concurso" ? "true" : undefined}>CONCURSOS::ATRF</Link>
+          <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "personal" && "border-primary/45 bg-primary/15 text-primary")} to="/habits" aria-current={activeContext === "personal" ? "true" : undefined}>PERSONAL::DEV</Link>
         </div>
-        <nav aria-label="Menu principal" className="flex flex-wrap gap-1 p-3 md:mt-5 md:grid">
-          {(contests ? contestPages : pages).map(({ path, label, icon: Icon }) => (
-            <NavLink key={path} to={contests && areaPaths.includes(path) ? path + "?area=concurso" : path} className={({ isActive }) => cn(
-              "flex items-center gap-2 rounded-md px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              isActive ? "bg-primary/15 font-medium text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+        <nav aria-label="Menu principal" className="flex flex-1 flex-wrap gap-1 p-3 md:mt-3 md:flex-col md:flex-nowrap">
+          {visiblePages.map(({ path, label, icon: Icon }) => (
+            <NavLink key={path} to={activeContext === "concurso" && areaPaths.includes(path) ? path + "?area=concurso" : path} className={({ isActive }) => cn(
+              "flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isActive ? "border-primary/35 bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}>
               <Icon className="h-4 w-4 shrink-0" aria-hidden />
               {label}
             </NavLink>
           ))}
         </nav>
-        {study.data?.active && <Link className="mx-4 mb-4 block text-sm text-primary hover:underline md:mt-4" to={"/study?" + new URLSearchParams({ area: study.data.active.area, modo: study.data.active.mode }).toString()}>Sessão em andamento</Link>}
+        {study.data?.active && <Link className="mx-4 mb-3 block rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20" to={"/study?" + new URLSearchParams({ area: study.data.active.area, modo: study.data.active.mode }).toString()}>● Sessão em andamento</Link>}
+        <div className="border-t border-border p-3">
+          <NavLink to="/settings" className={({ isActive }) => cn(
+            "flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            isActive ? "border-primary/35 bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}>
+            <Settings className="h-4 w-4 shrink-0" aria-hidden />
+            Configurações
+          </NavLink>
+        </div>
       </aside>
-      <main className="mx-auto w-full max-w-6xl min-w-0 px-4 py-6 sm:px-6 md:py-8">
+      <main className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6 md:py-7">
         {study.isPending ? <p role="status" className="text-muted-foreground">Carregando estudos…</p>
           : study.isError ? (
             <div role="alert" className="space-y-3">
@@ -246,6 +286,15 @@ export default function WebApp() {
             <Route path="/cycle-guide" element={<WebCycleGuide />} />
             <Route path="/study" element={<WebStudy />} />
             <Route path="/history" element={<WebHistoryPage />} />
+            <Route path="/missions" element={<WebMissions />} />
+            <Route path="/achievements" element={<WebAchievements />} />
+            <Route path="/rewards" element={<WebRewards />} />
+            <Route path="/habits" element={<WebHabits />} />
+            <Route path="/quests" element={<WebQuests />} />
+            <Route path="/life-areas" element={<WebLifeAreas />} />
+            <Route path="/activity" element={<WebActivity />} />
+            <Route path="/future" element={<WebFuture />} />
+            <Route path="/settings" element={<WebSettings />} />
           </Route>
           <Route path="*" element={<Navigate to="/study" replace />} />
         </Routes>

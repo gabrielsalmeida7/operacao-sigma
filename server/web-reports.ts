@@ -63,6 +63,7 @@ export async function loadWebStudyWeek(db: InitializedDatabase["client"], area: 
 
   const days: WebStudyDay[] = Array.from({ length: 7 }, (_, i) => ({ date: shiftDay(start, i), ...totals() }));
   const byDate = new Map(days.map((day) => [day.date, day]));
+  const previousDaySeconds = new Map<string, number>();
   const bySubject = new Map<number | null, WebSubjectTotals>();
   const current = totals();
   const previous = totals();
@@ -70,6 +71,7 @@ export async function loadWebStudyWeek(db: InitializedDatabase["client"], area: 
     const date = brazilDate.format(new Date(event.timestamp));
     if (date >= previousStart && date <= previousEnd) {
       add(previous, event);
+      previousDaySeconds.set(date, (previousDaySeconds.get(date) ?? 0) + event.seconds);
     } else if (date >= start && date <= end) {
       add(current, event);
       add(byDate.get(date)!, event);
@@ -81,8 +83,18 @@ export async function loadWebStudyWeek(db: InitializedDatabase["client"], area: 
       add(subject, event);
     }
   }
+  const [profile] = await db.select<{ dailyGoalMin: number }[]>("SELECT dailyGoalMin FROM UserProfile WHERE id = 1");
+  const dailyGoalMin = Math.max(1, profile?.dailyGoalMin ?? 60);
+  const goalSeconds = dailyGoalMin * 60;
+  const goalDaysMet = days.filter((day) => day.date <= end && day.seconds >= goalSeconds).length;
+  const previousGoalDaysMet = [...previousDaySeconds.values()].filter((sec) => sec >= goalSeconds).length;
+  const todayStats = byDate.get(today);
+  const todayGoalRemainingSec = Math.max(0, goalSeconds - (todayStats?.seconds ?? 0));
   const subjects = [...bySubject.values()].sort((a, b) => b.seconds - a.seconds || b.questions - a.questions || a.name.localeCompare(b.name, "pt-BR"));
-  return { today, start, end, previousStart, previousEnd, current, previous, days, subjects };
+  return {
+    today, start, end, previousStart, previousEnd, current, previous, days, subjects,
+    dailyGoalMin, goalDaysMet, previousGoalDaysMet, todayGoalRemainingSec,
+  };
 }
 
 export function addStudyReportRoutes(app: Hono, db: InitializedDatabase["client"]) {
