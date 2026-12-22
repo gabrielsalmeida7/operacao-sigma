@@ -105,7 +105,7 @@ function WebLayout() {
         </div>
         <div role="group" aria-label="Área de estudo" className="flex flex-wrap gap-1.5 px-4 pt-4 md:grid md:px-4">
           <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "dev" && "border-primary/45 bg-primary/15 text-primary")} to={areaDestination(false)} aria-current={activeContext === "dev" ? "true" : undefined}>SIGMA_2.0::DEV</Link>
-          <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "concurso" && "border-primary/45 bg-primary/15 text-primary")} to={areaDestination(true)} aria-current={activeContext === "concurso" ? "true" : undefined}>CONCURSOS::ATRF</Link>
+          <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "concurso" && "border-primary/45 bg-primary/15 text-primary")} to={areaDestination(true)} aria-current={activeContext === "concurso" ? "true" : undefined}>CONCURSOS::ANPD</Link>
           <Link className={cn("rounded-xl border border-border px-3 py-2 text-xs font-bold transition-colors", activeContext === "personal" && "border-primary/45 bg-primary/15 text-primary")} to="/habits" aria-current={activeContext === "personal" ? "true" : undefined}>PERSONAL::DEV</Link>
         </div>
         <nav aria-label="Menu principal" className="flex flex-1 flex-wrap gap-1 p-3 md:mt-3 md:flex-col md:flex-nowrap">

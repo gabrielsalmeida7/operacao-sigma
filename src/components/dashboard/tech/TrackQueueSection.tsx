@@ -44,7 +44,7 @@ export function TrackQueueSection({ area, contests, courses }: TrackQueueSection
         <div>
           <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
             {tab === "atrf"
-              ? `CICLO ROTATIVO ATRF · VOLTA ${contests.cycle?.currentLap ?? 1}`
+              ? `CICLO ROTATIVO ANPD (TI) · VOLTA ${contests.cycle?.currentLap ?? 1}`
               : "SIGMA 2.0 // FORMAÇÃO AI FULL STACK"}
           </p>
           <h2 className="mt-0.5 text-lg font-bold">
@@ -61,7 +61,7 @@ export function TrackQueueSection({ area, contests, courses }: TrackQueueSection
                 tab === "atrf" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              ATRF · Blocos
+              ANPD · Blocos
             </button>
             <button
               type="button"

@@ -1,7 +1,7 @@
 import type { DatabaseClient } from "@/lib/db/database";
 import { defaultFutureTargetDate, nowIso } from "@/lib/dates";
 import { prepareProgrammingCurriculum } from "@/lib/db/programming-curriculum";
-import { ATRF_CATALOG } from "@/lib/study-cycles/atrfCatalog";
+import { ANPD_TI_CATALOG } from "@/lib/study-cycles/anpdCatalog";
 
 const ACHIEVEMENTS = [
   { code: "first_day", title: "Primeiro Dia", category: "consistency", threshold: 1, xpReward: 10 },
@@ -158,7 +158,7 @@ export async function seedDatabase(db: DatabaseClient): Promise<void> {
   const [programming] = await db.select<{ id: number }[]>("SELECT id FROM LifeArea WHERE slug = 'programacao'");
   if (programming) await prepareProgrammingCurriculum(db, programming.id);
 
-  for (const d of ATRF_CATALOG) {
+  for (const d of ANPD_TI_CATALOG) {
     await db.execute(
       `INSERT OR IGNORE INTO Discipline
        (name, slug, cycleRole, cycleState, weightPercent, cognitiveGroup, unlockAfterSlug,

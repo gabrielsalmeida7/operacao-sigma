@@ -1,5 +1,10 @@
 import type { DatabaseClient } from "@/lib/db/database";
+import { ANPD_EDITAL, ANPD_TI_CATALOG, ANPD_TI_SLUGS } from "@/lib/study-cycles/anpdCatalog";
 import { ATRF_CATALOG } from "@/lib/study-cycles/atrfCatalog";
+
+const LEGACY_ATRF_SLUGS = new Set(
+  ATRF_CATALOG.map((d) => d.slug).filter((slug) => !ANPD_TI_SLUGS.has(slug)),
+);
 
 export async function runPostMigrations(db: DatabaseClient): Promise<void> {
   const discs = await db.select<{ id: number }[]>("SELECT id FROM Discipline");
@@ -26,10 +31,11 @@ export async function runPostMigrations(db: DatabaseClient): Promise<void> {
     );
   }
 
-  await upsertAtrfCatalog(db, concurso[0]?.id ?? null);
+  await upsertAnpdCatalog(db, concurso[0]?.id ?? null);
 }
 
-async function upsertAtrfCatalog(db: DatabaseClient, concursoId: number | null): Promise<void> {
+async function upsertAnpdCatalog(db: DatabaseClient, concursoId: number | null): Promise<void> {
+  if (concursoId === null) return;
   const now = new Date().toISOString();
   const existing = await db.select<{ id: number; slug: string; name: string }[]>(
     "SELECT id, slug, name FROM Discipline WHERE lifeAreaId = ?",
@@ -38,7 +44,29 @@ async function upsertAtrfCatalog(db: DatabaseClient, concursoId: number | null):
   const bySlug = new Map(existing.map((d) => [d.slug, d]));
   const byName = new Map(existing.map((d) => [d.name, d]));
 
-  for (const entry of ATRF_CATALOG) {
+  // Remove matérias legadas exclusivas do catálogo ATRF (mantendo Português e Dir. Administrativo)
+  for (const row of existing) {
+    if (LEGACY_ATRF_SLUGS.has(row.slug)) {
+      await db.execute("DELETE FROM EditalDiscipline WHERE disciplineId = ?", [row.id]);
+      await db.execute("DELETE FROM StudyCycleBlock WHERE disciplineId = ?", [row.id]);
+      await db.execute(
+        "DELETE FROM TopicSegmentProgress WHERE topicId IN (SELECT id FROM DisciplineTopic WHERE disciplineId = ?)",
+        [row.id],
+      );
+      await db.execute("DELETE FROM StudyActivityLog WHERE disciplineId = ?", [row.id]);
+      await db.execute("DELETE FROM DisciplineTopic WHERE disciplineId = ?", [row.id]);
+      await db.execute("UPDATE StudySession SET disciplineId = NULL WHERE disciplineId = ?", [row.id]);
+      await db.execute("UPDATE QuestionLog SET disciplineId = NULL, topicId = NULL WHERE disciplineId = ?", [row.id]);
+      await db.execute("UPDATE Project SET disciplineId = NULL WHERE disciplineId = ?", [row.id]);
+      await db.execute("UPDATE Quest SET disciplineId = NULL WHERE disciplineId = ?", [row.id]);
+      await db.execute("UPDATE XpEvent SET disciplineId = NULL WHERE disciplineId = ?", [row.id]);
+      await db.execute("DELETE FROM Discipline WHERE id = ?", [row.id]);
+    }
+  }
+
+  const anpdDisciplineIds: number[] = [];
+
+  for (const entry of ANPD_TI_CATALOG) {
     let row = bySlug.get(entry.slug);
     if (!row && entry.aliases) {
       row = entry.aliases.map((alias) => byName.get(alias)).find(Boolean);
@@ -66,31 +94,70 @@ async function upsertAtrfCatalog(db: DatabaseClient, concursoId: number | null):
           now,
         ],
       );
+      const [inserted] = await db.select<{ id: number }[]>(
+        "SELECT id FROM Discipline WHERE slug = ? LIMIT 1",
+        [entry.slug],
+      );
+      if (inserted) anpdDisciplineIds.push(inserted.id);
       continue;
     }
 
+    anpdDisciplineIds.push(row.id);
     await db.execute(
       `UPDATE Discipline SET
         name = ?,
         slug = ?,
         cycleRole = ?,
-        weightPercent = CASE WHEN weightPercent = 0 THEN ? ELSE weightPercent END,
+        cycleState = CASE WHEN cycleState = 'LOCKED' THEN ? ELSE cycleState END,
+        isInCycle = 1,
+        weightPercent = ?,
         cognitiveGroup = ?,
         unlockAfterSlug = ?,
         cycleSortOrder = ?,
+        studyPriority = ?,
         blockMinutes = CASE WHEN blockMinutes = 60 THEN ? ELSE blockMinutes END
        WHERE id = ?`,
       [
         entry.name,
         entry.slug,
         entry.cycleRole,
+        entry.cycleState,
         entry.weightPercent,
         entry.cognitiveGroup,
         entry.unlockAfterSlug,
         entry.cycleSortOrder,
+        entry.studyPriority,
         entry.blockMinutes,
         row.id,
       ],
     );
+  }
+
+  // Garante o edital ativo da ANPD Cargo 4 (TI) vinculado às 11 matérias oficiais
+  const existingEdital = await db.select<{ id: number }[]>(
+    "SELECT id FROM TargetEdital WHERE name = ? LIMIT 1",
+    [ANPD_EDITAL.name],
+  );
+  let editalId = existingEdital[0]?.id ?? null;
+  if (editalId === null) {
+    await db.execute(
+      `INSERT INTO TargetEdital (name, organ, examDate, isActive, notes, createdAt)
+       VALUES (?, ?, ?, 1, ?, ?)`,
+      [ANPD_EDITAL.name, ANPD_EDITAL.organ, ANPD_EDITAL.examDate, ANPD_EDITAL.notes, now],
+    );
+    const [created] = await db.select<{ id: number }[]>(
+      "SELECT id FROM TargetEdital WHERE name = ? ORDER BY id DESC LIMIT 1",
+      [ANPD_EDITAL.name],
+    );
+    editalId = created?.id ?? null;
+  }
+
+  if (editalId !== null) {
+    for (const disciplineId of anpdDisciplineIds) {
+      await db.execute(
+        "INSERT OR IGNORE INTO EditalDiscipline (editalId, disciplineId, weight) VALUES (?, ?, 1)",
+        [editalId, disciplineId],
+      );
+    }
   }
 }

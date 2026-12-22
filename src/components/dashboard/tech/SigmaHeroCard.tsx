@@ -111,7 +111,7 @@ export function SigmaHeroCard({
         <div className="space-y-4">
           <div className="inline-flex items-center gap-2 rounded-lg border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-primary">
             <span className="h-2 w-2 rounded-full bg-primary shadow-[0_0_10px_hsl(var(--primary))]" />
-            OPERAÇÃO SIGMA · {area === "concurso" ? "CONCURSOS::ATRF" : "SIGMA_2.0::DEV"}
+            OPERAÇÃO SIGMA · {area === "concurso" ? "CONCURSOS::ANPD" : "SIGMA_2.0::DEV"}
           </div>
 
           <div className="flex flex-wrap items-end gap-4">
