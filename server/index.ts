@@ -12,7 +12,8 @@ const database = await initializeDatabase(config.dataDirectory);
 const indexPath = join(config.staticDirectory, "index.html");
 
 const app = new Hono();
-protectWebApp(app, process.env.SIGMA_WEB_USER, process.env.SIGMA_WEB_PASSWORD);
+const disableAuth = process.env.SIGMA_DISABLE_AUTH === "true";
+protectWebApp(app, process.env.SIGMA_WEB_USER, process.env.SIGMA_WEB_PASSWORD, disableAuth);
 
 app.get("/api/health", (context) =>
   context.json({

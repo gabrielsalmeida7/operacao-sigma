@@ -16,10 +16,19 @@ import { completeProgrammingCourse, getProgrammingCurriculum } from "../src/lib/
 import { ASSESSMENT, evaluateAssessment, PROGRAMMING_COURSES, type AssessmentScores } from "../src/lib/programming-plan";
 import type { WebActiveStudySession, WebStudySession } from "../src/lib/web-study";
 
-export function protectWebApp(app: Hono, username?: string, password?: string) {
+const PWA_PUBLIC_PATHS = new Set(["/api/health", "/manifest.webmanifest", "/sw.js"]);
+
+export function protectWebApp(
+  app: Hono,
+  username?: string,
+  password?: string,
+  disableAuth = false,
+) {
   const auth = username && password ? basicAuth({ username, password, realm: "Operação Sigma" }) : null;
   app.use("*", async (context, next) => {
-    if (context.req.path === "/api/health") return next();
+    const path = context.req.path;
+    if (PWA_PUBLIC_PATHS.has(path) || path.startsWith("/icons/")) return next();
+    if (disableAuth) return next();
     context.header("Cache-Control", "no-store");
     if (!auth) return context.text("Acesso web pendente. Configure SIGMA_WEB_USER e SIGMA_WEB_PASSWORD.", 503);
     return auth(context, next);
